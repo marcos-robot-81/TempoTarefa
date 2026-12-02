@@ -68,6 +68,8 @@ fun TempoTarefaTheme(
             onBackground = onBackground,
             surface = background,
             onSurface = onSurface,
+            onSurfaceVariant = onSurface.copy(alpha = 0.72f),
+            outlineVariant = onSurface.copy(alpha = 0.22f),
             surfaceContainerLow = surface
         )
     } else {
@@ -83,6 +85,8 @@ fun TempoTarefaTheme(
             onBackground = onBackground,
             surface = background,
             onSurface = onSurface,
+            onSurfaceVariant = onSurface.copy(alpha = 0.72f),
+            outlineVariant = onSurface.copy(alpha = 0.22f),
             surfaceContainerLow = surface
         )
     }

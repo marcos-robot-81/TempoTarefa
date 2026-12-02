@@ -82,9 +82,34 @@ fun formatarDuracao(totalSegundos: Long): String {
     }
 }
 
+data class EstadoCronometro(
+    val tarefaId: String,
+    val subAtividadeId: String? = null,
+    val rodando: Boolean = false,
+    val segundosAcumulados: Long = 0L,
+    val inicioRodandoMs: Long = 0L
+) {
+    fun segundosTotais(agoraMs: Long = System.currentTimeMillis()): Long {
+        if (!rodando || inicioRodandoMs <= 0L) return segundosAcumulados
+        val decorridos = ((agoraMs - inicioRodandoMs) / 1000L).coerceAtLeast(0L)
+        return segundosAcumulados + decorridos
+    }
+}
+
+data class RegistroTempoDia(
+    val dataIso: String,
+    val tarefaId: String,
+    val subAtividadeId: String? = null,
+    val segundos: Long
+)
+
 interface TarefaRepository {
     fun listarTodas(): List<Tarefa>
     fun salvarTodas(tarefas: List<Tarefa>)
+    fun lerEstadoCronometro(): EstadoCronometro? = null
+    fun salvarEstadoCronometro(estado: EstadoCronometro?) {}
+    fun listarRegistrosTempo(): List<RegistroTempoDia> = emptyList()
+    fun salvarRegistrosTempo(registros: List<RegistroTempoDia>) {}
 }
 
 interface AgendadorLembrete {

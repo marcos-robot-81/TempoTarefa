@@ -2,6 +2,8 @@ package com.tempotarefa.data
 
 import android.content.Context
 import com.tempotarefa.domain.DiaDaSemana
+import com.tempotarefa.domain.EstadoCronometro
+import com.tempotarefa.domain.RegistroTempoDia
 import com.tempotarefa.domain.SubAtividade
 import com.tempotarefa.domain.Tarefa
 import com.tempotarefa.domain.TarefaRepository
@@ -112,6 +114,72 @@ class PrefsTarefaRepository(context: Context) : TarefaRepository {
         prefs.edit().putString(KEY_TAREFAS, array.toString()).apply()
     }
 
+    override fun lerEstadoCronometro(): EstadoCronometro? {
+        val raw = prefs.getString(KEY_ESTADO_CRONOMETRO, null) ?: return null
+        return runCatching {
+            val obj = JSONObject(raw)
+            val subId = obj.optString("subAtividadeId", "").ifBlank { null }
+            EstadoCronometro(
+                tarefaId = obj.getString("tarefaId"),
+                subAtividadeId = subId,
+                rodando = obj.optBoolean("rodando", false),
+                segundosAcumulados = obj.optLong("segundosAcumulados", 0L),
+                inicioRodandoMs = obj.optLong("inicioRodandoMs", 0L)
+            )
+        }.getOrNull()
+    }
+
+    override fun salvarEstadoCronometro(estado: EstadoCronometro?) {
+        if (estado == null) {
+            prefs.edit().remove(KEY_ESTADO_CRONOMETRO).apply()
+            return
+        }
+        val obj = JSONObject().apply {
+            put("tarefaId", estado.tarefaId)
+            put("subAtividadeId", estado.subAtividadeId ?: "")
+            put("rodando", estado.rodando)
+            put("segundosAcumulados", estado.segundosAcumulados)
+            put("inicioRodandoMs", estado.inicioRodandoMs)
+        }
+        prefs.edit().putString(KEY_ESTADO_CRONOMETRO, obj.toString()).apply()
+    }
+
+    override fun listarRegistrosTempo(): List<RegistroTempoDia> {
+        val raw = prefs.getString(KEY_REGISTROS_TEMPO, null) ?: return emptyList()
+        return runCatching {
+            val array = JSONArray(raw)
+            buildList {
+                for (i in 0 until array.length()) {
+                    val obj = array.getJSONObject(i)
+                    val subId = obj.optString("subAtividadeId", "").ifBlank { null }
+                    add(
+                        RegistroTempoDia(
+                            dataIso = obj.getString("dataIso"),
+                            tarefaId = obj.getString("tarefaId"),
+                            subAtividadeId = subId,
+                            segundos = obj.optLong("segundos", 0L)
+                        )
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    override fun salvarRegistrosTempo(registros: List<RegistroTempoDia>) {
+        val array = JSONArray()
+        registros.forEach { r ->
+            array.put(
+                JSONObject().apply {
+                    put("dataIso", r.dataIso)
+                    put("tarefaId", r.tarefaId)
+                    put("subAtividadeId", r.subAtividadeId ?: "")
+                    put("segundos", r.segundos)
+                }
+            )
+        }
+        prefs.edit().putString(KEY_REGISTROS_TEMPO, array.toString()).apply()
+    }
+
     fun lerTemaSelecionadoId(): String? = prefs.getString(KEY_TEMA_SELECIONADO, null)
 
     fun salvarTemaSelecionadoId(id: String) {
@@ -190,6 +258,8 @@ class PrefsTarefaRepository(context: Context) : TarefaRepository {
 
     companion object {
         private const val KEY_TAREFAS = "tarefas_json"
+        private const val KEY_ESTADO_CRONOMETRO = "estado_cronometro_json"
+        private const val KEY_REGISTROS_TEMPO = "registros_tempo_json"
         private const val KEY_TEMA_SELECIONADO = "tema_selecionado_id"
         private const val KEY_TEMAS_IMPORTADOS = "temas_importados_json"
     }

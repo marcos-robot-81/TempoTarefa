@@ -41,11 +41,19 @@ class LembreteReceiver : BroadcastReceiver() {
             .setContentTitle("Hora de focar: $titulo")
             .setContentText("Toque para abrir o Modo Foco e iniciar o cronômetro.")
             .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
             .build()
 
         manager.notify(tarefaId.hashCode(), notification)
+
+        val repository = PrefsTarefaRepository(context.applicationContext)
+        val tarefa = repository.listarTodas().firstOrNull { it.id == tarefaId }
+        if (tarefa != null && tarefa.lembreteAtivo) {
+            AndroidAgendadorLembrete(context.applicationContext).agendar(tarefa)
+        }
     }
 
     companion object {

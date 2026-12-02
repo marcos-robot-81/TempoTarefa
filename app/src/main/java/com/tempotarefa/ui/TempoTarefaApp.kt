@@ -63,13 +63,17 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import com.tempotarefa.data.CronometroService
 import com.tempotarefa.domain.AgendadorLembrete
 import com.tempotarefa.domain.DiaDaSemana
+import com.tempotarefa.domain.EstadoCronometro
+import com.tempotarefa.domain.RegistroTempoDia
 import com.tempotarefa.domain.SubAtividade
 import com.tempotarefa.domain.Tarefa
 import com.tempotarefa.domain.TarefaRepository
@@ -98,6 +102,33 @@ private val NOMES_MESES = listOf(
     "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
     "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"
 )
+
+private fun formatarDataIso(cal: Calendar): String {
+    val ano = cal.get(Calendar.YEAR)
+    val mes = (cal.get(Calendar.MONTH) + 1).toString().padStart(2, '0')
+    val dia = cal.get(Calendar.DAY_OF_MONTH).toString().padStart(2, '0')
+    return "$ano-$mes-$dia"
+}
+
+private fun formatarDataBr(cal: Calendar): String {
+    val dia = cal.get(Calendar.DAY_OF_MONTH).toString().padStart(2, '0')
+    val mes = (cal.get(Calendar.MONTH) + 1).toString().padStart(2, '0')
+    return "$dia/$mes"
+}
+
+private fun tituloDataSeletor(cal: Calendar, hojeCal: Calendar): String {
+    val isoSelecionada = formatarDataIso(cal)
+    val isoHoje = formatarDataIso(hojeCal)
+    if (isoSelecionada == isoHoje) {
+        return "Hoje • ${formatarDataBr(cal)}"
+    }
+    val ontemCal = (hojeCal.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, -1) }
+    if (isoSelecionada == formatarDataIso(ontemCal)) {
+        return "Ontem • ${formatarDataBr(cal)}"
+    }
+    val diaSemana = DiaDaSemana.fromCalendarDayOfWeek(cal.get(Calendar.DAY_OF_WEEK)).sigla
+    return "$diaSemana • ${formatarDataBr(cal)}/${cal.get(Calendar.YEAR)}"
+}
 
 private fun encontrarAlvoParaAgora(tarefas: List<Tarefa>): AlvoFoco? {
     if (tarefas.isEmpty()) return null
@@ -143,32 +174,137 @@ fun TempoTarefaApp(
     onImportarTemaJson: () -> Unit = {},
     onExcluirTemaImportado: (TemaCustomizado) -> Unit = {}
 ) {
+    val context = LocalContext.current
     val hojeCal = remember { Calendar.getInstance() }
     val diaHoje = remember {
         DiaDaSemana.fromCalendarDayOfWeek(hojeCal.get(Calendar.DAY_OF_WEEK))
     }
 
     var tarefas by remember { mutableStateOf(repository.listarTodas()) }
+    var registrosTempo by remember {
+        val salvos = repository.listarRegistrosTempo()
+        val iniciais = if (salvos.isNotEmpty()) {
+            salvos
+        } else {
+            val hojeIso = formatarDataIso(hojeCal)
+            buildList {
+                tarefas.forEach { t ->
+                    if (t.tempoRegistradoSegundos > 0L) {
+                        add(RegistroTempoDia(hojeIso, t.id, null, t.tempoRegistradoSegundos))
+                    }
+                    t.subAtividades.forEach { s ->
+                        if (s.tempoRegistradoSegundos > 0L) {
+                            add(RegistroTempoDia(hojeIso, t.id, s.id, s.tempoRegistradoSegundos))
+                        }
+                    }
+                }
+            }.also {
+                if (it.isNotEmpty()) repository.salvarRegistrosTempo(it)
+            }
+        }
+        mutableStateOf(iniciais)
+    }
+    val estadoInicialCronometro = remember {
+        repository.lerEstadoCronometro()?.takeIf { salvo ->
+            tarefas.any { it.id == salvo.tarefaId }
+        }
+    }
     var abaAtual by remember { mutableStateOf(AbaPrincipal.FOCO) }
     var diaSelecionadoAgenda by remember { mutableStateOf(diaHoje) }
     var mostrarDialogNovaTarefa by remember { mutableStateOf(false) }
+    var tarefaEditando by remember { mutableStateOf<Tarefa?>(null) }
     var tarefaCompostaAbertaId by remember { mutableStateOf<String?>(null) }
     var mostrarConfiguracoes by remember { mutableStateOf(false) }
 
     var alvoSelecionado by remember {
         mutableStateOf(
-            if (tarefaInicialId != null) AlvoFoco(tarefaInicialId)
-            else encontrarAlvoParaAgora(tarefas)
+            when {
+                estadoInicialCronometro != null && (estadoInicialCronometro.rodando || estadoInicialCronometro.segundosAcumulados > 0L) ->
+                    AlvoFoco(estadoInicialCronometro.tarefaId, estadoInicialCronometro.subAtividadeId)
+                tarefaInicialId != null -> AlvoFoco(tarefaInicialId)
+                else -> encontrarAlvoParaAgora(tarefas)
+            }
         )
     }
 
-    var cronometroRodando by remember { mutableStateOf(false) }
-    var segundosSessao by remember { mutableLongStateOf(0L) }
+    var cronometroRodando by remember { mutableStateOf(estadoInicialCronometro?.rodando ?: false) }
+    var segundosAcumulados by remember { mutableLongStateOf(estadoInicialCronometro?.segundosAcumulados ?: 0L) }
+    var inicioRodandoMs by remember { mutableLongStateOf(estadoInicialCronometro?.inicioRodandoMs ?: 0L) }
+    var segundosSessao by remember {
+        mutableLongStateOf(estadoInicialCronometro?.segundosTotais() ?: 0L)
+    }
 
-    LaunchedEffect(cronometroRodando) {
-        while (cronometroRodando) {
-            delay(1000L)
-            segundosSessao += 1L
+    fun tituloParaAlvo(alvo: AlvoFoco): String {
+        val tarefa = tarefas.firstOrNull { it.id == alvo.tarefaId } ?: return "Atividade em andamento"
+        val sub = alvo.subAtividadeId?.let { subId ->
+            tarefa.subAtividades.firstOrNull { it.id == subId }
+        }
+        return if (sub != null) "${tarefa.titulo} • ${sub.titulo}" else tarefa.titulo
+    }
+
+    fun calcularSegundosAtuais(): Long {
+        if (!cronometroRodando || inicioRodandoMs <= 0L) return segundosAcumulados
+        val decorridos = ((System.currentTimeMillis() - inicioRodandoMs) / 1000L).coerceAtLeast(0L)
+        return segundosAcumulados + decorridos
+    }
+
+    fun zerarCronometro() {
+        cronometroRodando = false
+        segundosAcumulados = 0L
+        inicioRodandoMs = 0L
+        segundosSessao = 0L
+        repository.salvarEstadoCronometro(null)
+        CronometroService.parar(context)
+    }
+
+    fun alternarCronometro() {
+        val alvo = alvoSelecionado ?: return
+        if (cronometroRodando) {
+            val totalAtual = calcularSegundosAtuais()
+            segundosAcumulados = totalAtual
+            segundosSessao = totalAtual
+            inicioRodandoMs = 0L
+            cronometroRodando = false
+            repository.salvarEstadoCronometro(
+                EstadoCronometro(
+                    tarefaId = alvo.tarefaId,
+                    subAtividadeId = alvo.subAtividadeId,
+                    rodando = false,
+                    segundosAcumulados = totalAtual,
+                    inicioRodandoMs = 0L
+                )
+            )
+            CronometroService.parar(context)
+        } else {
+            val agoraMs = System.currentTimeMillis()
+            inicioRodandoMs = agoraMs
+            cronometroRodando = true
+            repository.salvarEstadoCronometro(
+                EstadoCronometro(
+                    tarefaId = alvo.tarefaId,
+                    subAtividadeId = alvo.subAtividadeId,
+                    rodando = true,
+                    segundosAcumulados = segundosAcumulados,
+                    inicioRodandoMs = agoraMs
+                )
+            )
+            CronometroService.iniciar(
+                context = context,
+                tarefaId = alvo.tarefaId,
+                titulo = tituloParaAlvo(alvo),
+                segundosAtuais = segundosAcumulados
+            )
+        }
+    }
+
+    LaunchedEffect(cronometroRodando, inicioRodandoMs, segundosAcumulados) {
+        if (cronometroRodando && inicioRodandoMs > 0L) {
+            while (true) {
+                segundosSessao = calcularSegundosAtuais()
+                delay(500L)
+            }
+        } else {
+            segundosSessao = segundosAcumulados
         }
     }
 
@@ -190,28 +326,53 @@ fun TempoTarefaApp(
         repository.salvarTodas(novaLista)
     }
 
+    fun registrarTempoNoDia(alvo: AlvoFoco, segundos: Long) {
+        if (segundos <= 0L) return
+        val hojeIso = formatarDataIso(Calendar.getInstance())
+        val existenteIdx = registrosTempo.indexOfFirst {
+            it.dataIso == hojeIso &&
+                it.tarefaId == alvo.tarefaId &&
+                it.subAtividadeId == alvo.subAtividadeId
+        }
+        val novosRegistros = if (existenteIdx >= 0) {
+            registrosTempo.mapIndexed { idx, reg ->
+                if (idx == existenteIdx) reg.copy(segundos = reg.segundos + segundos) else reg
+            }
+        } else {
+            registrosTempo + RegistroTempoDia(
+                dataIso = hojeIso,
+                tarefaId = alvo.tarefaId,
+                subAtividadeId = alvo.subAtividadeId,
+                segundos = segundos
+            )
+        }
+        registrosTempo = novosRegistros
+        repository.salvarRegistrosTempo(novosRegistros)
+    }
+
     fun salvarTempoAtual() {
         val alvo = alvoSelecionado ?: return
-        if (segundosSessao > 0) {
+        val totalFinal = calcularSegundosAtuais()
+        if (totalFinal > 0) {
             val atualizadas = tarefas.map { tarefa ->
                 if (tarefa.id != alvo.tarefaId) {
                     tarefa
                 } else if (alvo.subAtividadeId == null) {
-                    tarefa.copy(tempoRegistradoSegundos = tarefa.tempoRegistradoSegundos + segundosSessao)
+                    tarefa.copy(tempoRegistradoSegundos = tarefa.tempoRegistradoSegundos + totalFinal)
                 } else {
                     tarefa.copy(
                         subAtividades = tarefa.subAtividades.map { sub ->
                             if (sub.id == alvo.subAtividadeId) {
-                                sub.copy(tempoRegistradoSegundos = sub.tempoRegistradoSegundos + segundosSessao)
+                                sub.copy(tempoRegistradoSegundos = sub.tempoRegistradoSegundos + totalFinal)
                             } else sub
                         }
                     )
                 }
             }
             atualizarTarefas(atualizadas)
-            segundosSessao = 0L
+            registrarTempoNoDia(alvo, totalFinal)
         }
-        cronometroRodando = false
+        zerarCronometro()
     }
 
     if (mostrarConfiguracoes) {
@@ -269,8 +430,7 @@ fun TempoTarefaApp(
             },
             onExcluirSubAtividade = { subId ->
                 if (alvoSelecionado == AlvoFoco(tarefaCompostaAberta.id, subId)) {
-                    cronometroRodando = false
-                    segundosSessao = 0L
+                    zerarCronometro()
                 }
                 val atualizadas = tarefas.map {
                     if (it.id == tarefaCompostaAberta.id) {
@@ -363,6 +523,7 @@ fun TempoTarefaApp(
                 AbaPrincipal.TEMPO -> {
                     TelaTempoAtividades(
                         tarefas = tarefas,
+                        registrosTempo = registrosTempo,
                         alvoEmAndamento = if (segundosSessao > 0) alvoSelecionado else null,
                         segundosEmAndamento = segundosSessao,
                         onIrParaFoco = { alvo ->
@@ -399,11 +560,7 @@ fun TempoTarefaApp(
                                 alvoSelecionado = novoAlvo
                             }
                         },
-                        onAlternarCronometro = {
-                            if (alvoSelecionado != null) {
-                                cronometroRodando = !cronometroRodando
-                            }
-                        },
+                        onAlternarCronometro = { alternarCronometro() },
                         onSalvarTempo = { salvarTempoAtual() },
                         onIrParaAgenda = {
                             abaAtual = AbaPrincipal.AGENDA
@@ -437,10 +594,12 @@ fun TempoTarefaApp(
                             }
                             atualizarTarefas(atualizadas)
                         },
+                        onEditar = { tarefa ->
+                            tarefaEditando = tarefa
+                        },
                         onExcluir = { tarefa ->
                             if (alvoSelecionado?.tarefaId == tarefa.id) {
-                                cronometroRodando = false
-                                segundosSessao = 0L
+                                zerarCronometro()
                             }
                             agendador.cancelar(tarefa.id)
                             atualizarTarefas(tarefas.filterNot { it.id == tarefa.id })
@@ -449,6 +608,42 @@ fun TempoTarefaApp(
                 }
             }
         }
+    }
+
+    val tarefaParaEditar = tarefaEditando
+    if (tarefaParaEditar != null) {
+        val outrasCompostasNoDia = remember(tarefas, tarefaParaEditar) {
+            tarefas.filter {
+                it.id != tarefaParaEditar.id &&
+                    it.diaDaSemana == tarefaParaEditar.diaDaSemana &&
+                    it.tipo == TipoAtividade.COMPOSTA
+            }
+        }
+        EditarTarefaDialog(
+            tarefa = tarefaParaEditar,
+            outrasCompostasNoDia = outrasCompostasNoDia,
+            onDismiss = { tarefaEditando = null },
+            onConfirm = { novoTitulo, hIni, mIni, hFim, mFim, lembrete ->
+                val editada = tarefaParaEditar.copy(
+                    titulo = novoTitulo.trim(),
+                    hora = if (tarefaParaEditar.tipo == TipoAtividade.SIMPLES) 0 else hIni,
+                    minuto = if (tarefaParaEditar.tipo == TipoAtividade.SIMPLES) 0 else mIni,
+                    horaFim = if (tarefaParaEditar.tipo == TipoAtividade.SIMPLES) 0 else hFim,
+                    minutoFim = if (tarefaParaEditar.tipo == TipoAtividade.SIMPLES) 0 else mFim,
+                    lembreteAtivo = tarefaParaEditar.tipo == TipoAtividade.COMPOSTA && lembrete
+                )
+                val atualizadas = tarefas.map {
+                    if (it.id == editada.id) editada else it
+                }
+                atualizarTarefas(atualizadas)
+                if (editada.lembreteAtivo) {
+                    agendador.agendar(editada)
+                } else {
+                    agendador.cancelar(editada.id)
+                }
+                tarefaEditando = null
+            }
+        )
     }
 
     if (mostrarDialogNovaTarefa) {
@@ -1210,20 +1405,49 @@ private fun NovaSubAtividadeDialog(
 @Composable
 private fun TelaTempoAtividades(
     tarefas: List<Tarefa>,
+    registrosTempo: List<RegistroTempoDia>,
     alvoEmAndamento: AlvoFoco?,
     segundosEmAndamento: Long,
     onIrParaFoco: (AlvoFoco) -> Unit
 ) {
-    fun tempoTarefa(tarefa: Tarefa): Long {
-        val extra = if (alvoEmAndamento?.tarefaId == tarefa.id) segundosEmAndamento else 0L
-        return tarefa.tempoTotalSegundos() + extra
+    val hojeCal = remember { Calendar.getInstance() }
+    val hojeIso = remember { formatarDataIso(hojeCal) }
+    var diasAtras by remember { mutableIntStateOf(0) }
+
+    val dataSelecionadaCal = remember(diasAtras) {
+        (Calendar.getInstance()).apply {
+            add(Calendar.DAY_OF_MONTH, -diasAtras)
+        }
+    }
+    val dataSelecionadaIso = remember(diasAtras) { formatarDataIso(dataSelecionadaCal) }
+    val ehHoje = dataSelecionadaIso == hojeIso
+
+    val registrosDoDia = remember(registrosTempo, dataSelecionadaIso) {
+        registrosTempo.filter { it.dataIso == dataSelecionadaIso }
     }
 
-    val totalGeral = tarefas.sumOf { tempoTarefa(it) }
-    val ordenadas = remember(tarefas, alvoEmAndamento, segundosEmAndamento) {
-        tarefas.sortedByDescending { tempoTarefa(it) }
+    fun tempoSubNoDia(tarefaId: String, subId: String): Long {
+        val salvo = registrosDoDia
+            .filter { it.tarefaId == tarefaId && it.subAtividadeId == subId }
+            .sumOf { it.segundos }
+        val extra = if (ehHoje && alvoEmAndamento == AlvoFoco(tarefaId, subId)) segundosEmAndamento else 0L
+        return salvo + extra
     }
-    val maiorTempo = ordenadas.maxOfOrNull { tempoTarefa(it) }?.coerceAtLeast(1L) ?: 1L
+
+    fun tempoTarefaNoDia(tarefa: Tarefa): Long {
+        val salvo = registrosDoDia
+            .filter { it.tarefaId == tarefa.id }
+            .sumOf { it.segundos }
+        val extra = if (ehHoje && alvoEmAndamento?.tarefaId == tarefa.id) segundosEmAndamento else 0L
+        return salvo + extra
+    }
+
+    val totalDia = tarefas.sumOf { tempoTarefaNoDia(it) }
+    val ordenadas = remember(tarefas, registrosDoDia, ehHoje, alvoEmAndamento, segundosEmAndamento) {
+        val base = if (ehHoje) tarefas else tarefas.filter { tempoTarefaNoDia(it) > 0L }
+        base.sortedByDescending { tempoTarefaNoDia(it) }
+    }
+    val maiorTempo = ordenadas.maxOfOrNull { tempoTarefaNoDia(it) }?.coerceAtLeast(1L) ?: 1L
 
     if (tarefas.isEmpty()) {
         Column(
@@ -1256,18 +1480,59 @@ private fun TelaTempoAtividades(
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                )
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    TextButton(onClick = { diasAtras += 1 }) {
+                        Text(
+                            text = "◀",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Text(
+                        text = tituloDataSeletor(dataSelecionadaCal, hojeCal),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    TextButton(
+                        onClick = { if (diasAtras > 0) diasAtras -= 1 },
+                        enabled = diasAtras > 0
+                    ) {
+                        Text(
+                            text = "▶",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.primaryContainer
                 )
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
-                        text = "Tempo total cronometrado",
+                        text = if (ehHoje) "Tempo cronometrado hoje" else "Tempo cronometrado no dia",
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = formatarDuracao(totalGeral),
+                        text = formatarDuracao(totalDia),
                         style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onPrimaryContainer
@@ -1276,8 +1541,26 @@ private fun TelaTempoAtividades(
             }
         }
 
+        if (ordenadas.isEmpty()) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                    )
+                ) {
+                    Text(
+                        text = "Nenhum tempo registrado neste dia.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(16.dp)
+                    )
+                }
+            }
+        }
+
         items(ordenadas, key = { it.id }) { tarefa ->
-            val segundos = tempoTarefa(tarefa)
+            val segundos = tempoTarefaNoDia(tarefa)
             val progresso = (segundos.toFloat() / maiorTempo.toFloat()).coerceIn(0f, 1f)
 
             Card(
@@ -1315,7 +1598,9 @@ private fun TelaTempoAtividades(
                             text = formatarDuracao(segundos),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
 
@@ -1326,7 +1611,9 @@ private fun TelaTempoAtividades(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(6.dp)
-                            .clip(CircleShape)
+                            .clip(MaterialTheme.shapes.extraSmall),
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
                     )
 
                     if (tarefa.tipo == TipoAtividade.COMPOSTA && tarefa.subAtividades.isNotEmpty()) {
@@ -1334,23 +1621,31 @@ private fun TelaTempoAtividades(
                         HorizontalDivider()
                         Spacer(Modifier.height(8.dp))
                         tarefa.subAtividades.forEach { sub ->
-                            val subSegundos = sub.tempoRegistradoSegundos +
-                                if (alvoEmAndamento == AlvoFoco(tarefa.id, sub.id)) segundosEmAndamento else 0L
+                            val subSegundos = tempoSubNoDia(tarefa.id, sub.id)
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable { onIrParaFoco(AlvoFoco(tarefa.id, sub.id)) }
                                     .padding(vertical = 4.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "• ${sub.titulo} (${sub.intervaloFormatado()})",
-                                    style = MaterialTheme.typography.bodySmall
+                                    text = if (sub.ehSimples) {
+                                        "• ${sub.titulo}"
+                                    } else {
+                                        "• ${sub.titulo} (${sub.intervaloFormatado()})"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.weight(1f)
                                 )
+                                Spacer(Modifier.width(12.dp))
                                 Text(
                                     text = formatarDuracao(subSegundos),
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.primary
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }
@@ -1582,6 +1877,7 @@ private fun TelaAgendaCalendario(
     onAbrirComposta: (Tarefa) -> Unit,
     onIniciarFoco: (Tarefa) -> Unit,
     onAlternarConcluida: (Tarefa, Boolean) -> Unit,
+    onEditar: (Tarefa) -> Unit,
     onExcluir: (Tarefa) -> Unit
 ) {
     val hoje = remember { Calendar.getInstance() }
@@ -1685,6 +1981,7 @@ private fun TelaAgendaCalendario(
                     onAbrirComposta = { onAbrirComposta(tarefa) },
                     onIniciarFoco = { onIniciarFoco(tarefa) },
                     onAlternarConcluida = { marcada -> onAlternarConcluida(tarefa, marcada) },
+                    onEditar = { onEditar(tarefa) },
                     onExcluir = { onExcluir(tarefa) }
                 )
             }
@@ -1818,6 +2115,7 @@ private fun TarefaCard(
     onAbrirComposta: () -> Unit,
     onIniciarFoco: () -> Unit,
     onAlternarConcluida: (Boolean) -> Unit,
+    onEditar: () -> Unit,
     onExcluir: () -> Unit
 ) {
     val ehComposta = tarefa.tipo == TipoAtividade.COMPOSTA
@@ -1877,8 +2175,13 @@ private fun TarefaCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    TextButton(onClick = onExcluir) {
-                        Text("Excluir", color = MaterialTheme.colorScheme.error)
+                    Row {
+                        TextButton(onClick = onEditar) {
+                            Text("Editar")
+                        }
+                        TextButton(onClick = onExcluir) {
+                            Text("Excluir", color = MaterialTheme.colorScheme.error)
+                        }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
@@ -1900,6 +2203,9 @@ private fun TarefaCard(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End
                 ) {
+                    TextButton(onClick = onEditar) {
+                        Text("Editar")
+                    }
                     TextButton(onClick = onExcluir) {
                         Text("Excluir", color = MaterialTheme.colorScheme.error)
                     }
@@ -1907,6 +2213,160 @@ private fun TarefaCard(
             }
         }
     }
+}
+
+@Composable
+private fun EditarTarefaDialog(
+    tarefa: Tarefa,
+    outrasCompostasNoDia: List<Tarefa>,
+    onDismiss: () -> Unit,
+    onConfirm: (
+        titulo: String,
+        horaInicio: Int,
+        minInicio: Int,
+        horaFim: Int,
+        minFim: Int,
+        lembreteAtivo: Boolean
+    ) -> Unit
+) {
+    val ehComposta = tarefa.tipo == TipoAtividade.COMPOSTA
+    var titulo by remember(tarefa.id) { mutableStateOf(tarefa.titulo) }
+    var horaInicioTexto by remember(tarefa.id) { mutableStateOf(tarefa.hora.toString().padStart(2, '0')) }
+    var minInicioTexto by remember(tarefa.id) { mutableStateOf(tarefa.minuto.toString().padStart(2, '0')) }
+    var horaFimTexto by remember(tarefa.id) { mutableStateOf(tarefa.horaFim.toString().padStart(2, '0')) }
+    var minFimTexto by remember(tarefa.id) { mutableStateOf(tarefa.minutoFim.toString().padStart(2, '0')) }
+    var lembreteAtivo by remember(tarefa.id) { mutableStateOf(tarefa.lembreteAtivo) }
+
+    val horaInicio = horaInicioTexto.toIntOrNull()?.takeIf { it in 0..23 }
+    val minInicio = minInicioTexto.toIntOrNull()?.takeIf { it in 0..59 }
+    val horaFim = horaFimTexto.toIntOrNull()?.takeIf { it in 0..23 }
+    val minFim = minFimTexto.toIntOrNull()?.takeIf { it in 0..59 }
+
+    val erroHorario: String? = if (
+        ehComposta &&
+        horaInicio != null && minInicio != null && horaFim != null && minFim != null
+    ) {
+        val iniMin = horaInicio * 60 + minInicio
+        val fimMin = horaFim * 60 + minFim
+        when {
+            fimMin <= iniMin -> "A hora de fim deve ser maior que a de início."
+            outrasCompostasNoDia.any {
+                intervalosConflitam(iniMin, fimMin, it.inicioEmMinutos(), it.fimEmMinutos())
+            } -> "Já existe outra atividade composta neste horário."
+            else -> null
+        }
+    } else null
+
+    val podeSalvar = titulo.isNotBlank() && (
+        !ehComposta ||
+            (horaInicio != null && minInicio != null && horaFim != null && minFim != null && erroHorario == null)
+        )
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Column {
+                Text("Editar atividade")
+                Text(
+                    text = tarefa.diaDaSemana.nomeCompleto,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = titulo,
+                    onValueChange = { titulo = it },
+                    label = { Text("Nome da atividade ou evento") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                if (ehComposta) {
+                    Text("Início", style = MaterialTheme.typography.labelMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = horaInicioTexto,
+                            onValueChange = { if (it.length <= 2) horaInicioTexto = it.filter(Char::isDigit) },
+                            label = { Text("Hora") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = minInicioTexto,
+                            onValueChange = { if (it.length <= 2) minInicioTexto = it.filter(Char::isDigit) },
+                            label = { Text("Min") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    Text("Fim", style = MaterialTheme.typography.labelMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = horaFimTexto,
+                            onValueChange = { if (it.length <= 2) horaFimTexto = it.filter(Char::isDigit) },
+                            label = { Text("Hora") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = minFimTexto,
+                            onValueChange = { if (it.length <= 2) minFimTexto = it.filter(Char::isDigit) },
+                            label = { Text("Min") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    if (erroHorario != null) {
+                        Text(
+                            text = erroHorario,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Lembrete no horário", style = MaterialTheme.typography.bodyMedium)
+                        Switch(checked = lembreteAtivo, onCheckedChange = { lembreteAtivo = it })
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = podeSalvar,
+                onClick = {
+                    onConfirm(
+                        titulo,
+                        horaInicio ?: 0,
+                        minInicio ?: 0,
+                        horaFim ?: 0,
+                        minFim ?: 0,
+                        lembreteAtivo
+                    )
+                }
+            ) {
+                Text("Salvar")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancelar")
+            }
+        }
+    )
 }
 
 @Composable

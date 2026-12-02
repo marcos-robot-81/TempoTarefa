@@ -33,6 +33,9 @@ class MainActivity : ComponentActivity() {
 
         val repository = PrefsTarefaRepository(applicationContext)
         val agendador = AndroidAgendadorLembrete(applicationContext)
+        repository.listarTodas()
+            .filter { it.lembreteAtivo }
+            .forEach { agendador.agendar(it) }
         val tarefaInicialId = intent?.getStringExtra(LembreteReceiver.EXTRA_TAREFA_ID)
 
         setContent {
