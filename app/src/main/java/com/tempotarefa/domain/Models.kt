@@ -43,6 +43,7 @@ data class Tarefa(
     val id: String,
     val titulo: String,
     val diaDaSemana: DiaDaSemana,
+    val dataIso: String = "",
     val hora: Int = 0,
     val minuto: Int = 0,
     val horaFim: Int = 0,
@@ -63,6 +64,20 @@ data class Tarefa(
         "${horaFim.toString().padStart(2, '0')}:${minutoFim.toString().padStart(2, '0')}"
 
     fun intervaloFormatado(): String = "${horarioFormatado()} – ${horarioFimFormatado()}"
+
+    fun dataCurtaFormatada(): String {
+        val partes = dataIso.split("-")
+        return if (partes.size == 3) "${partes[2]}/${partes[1]}" else diaDaSemana.sigla
+    }
+
+    fun dataCompletaFormatada(): String {
+        val partes = dataIso.split("-")
+        return if (partes.size == 3) {
+            "${diaDaSemana.nomeCompleto} • ${partes[2]}/${partes[1]}/${partes[0]}"
+        } else {
+            diaDaSemana.nomeCompleto
+        }
+    }
 
     fun tempoTotalSegundos(): Long =
         tempoRegistradoSegundos + subAtividades.sumOf { it.tempoRegistradoSegundos }
@@ -100,7 +115,9 @@ data class RegistroTempoDia(
     val dataIso: String,
     val tarefaId: String,
     val subAtividadeId: String? = null,
-    val segundos: Long
+    val segundos: Long,
+    val inicioMinutoDia: Int? = null,
+    val fimMinutoDia: Int? = null
 )
 
 interface TarefaRepository {

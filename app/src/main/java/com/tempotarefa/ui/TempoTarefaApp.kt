@@ -2,7 +2,10 @@ package com.tempotarefa.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,6 +50,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -64,10 +68,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.tempotarefa.data.CronometroService
 import com.tempotarefa.domain.AgendadorLembrete
@@ -87,6 +95,42 @@ import java.util.Calendar
 import java.util.UUID
 import kotlin.math.abs
 
+private enum class ModoVisualizacaoTempo {
+    LISTA,
+    GRADE_24H
+}
+
+private val PALETA_ATIVIDADES = listOf(
+    Color(0xFF2563EB), // Azul
+    Color(0xFF16A34A), // Verde
+    Color(0xFFEA580C), // Laranja
+    Color(0xFF9333EA), // Roxo
+    Color(0xFFE11D48), // Rosa / Carmim
+    Color(0xFF0891B2), // Ciano
+    Color(0xFFCA8A04), // Âmbar
+    Color(0xFF4F46E5), // Índigo
+    Color(0xFF0D9488), // Teal
+    Color(0xFFDC2626)  // Vermelho
+)
+
+private fun corParaAtividade(id: String): Color {
+    val idx = (id.hashCode() and Int.MAX_VALUE) % PALETA_ATIVIDADES.size
+    return PALETA_ATIVIDADES[idx]
+}
+
+private fun minutoDoDiaAtual(): Int {
+    val cal = Calendar.getInstance()
+    return cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+}
+
+private fun formatarMinutoDia(minutoDia: Int): String {
+    val clamped = minutoDia.coerceIn(0, 1440)
+    if (clamped >= 1440) return "23:59"
+    val h = clamped / 60
+    val m = clamped % 60
+    return "${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}"
+}
+
 private enum class AbaPrincipal(val titulo: String, val iconeTexto: String) {
     TEMPO("Tempo", "📊"),
     FOCO("Foco", "⏱"),
@@ -103,11 +147,41 @@ private val NOMES_MESES = listOf(
     "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"
 )
 
-private fun formatarDataIso(cal: Calendar): String {
-    val ano = cal.get(Calendar.YEAR)
-    val mes = (cal.get(Calendar.MONTH) + 1).toString().padStart(2, '0')
-    val dia = cal.get(Calendar.DAY_OF_MONTH).toString().padStart(2, '0')
-    return "$ano-$mes-$dia"
+private fun formatarDataIso(ano: Int, mesZeroBased: Int, dia: Int): String {
+    val mes = (mesZeroBased + 1).toString().padStart(2, '0')
+    val diaStr = dia.toString().padStart(2, '0')
+    return "$ano-$mes-$diaStr"
+}
+
+private fun formatarDataIso(cal: Calendar): String =
+    formatarDataIso(cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH))
+
+private fun diaDaSemanaDeIso(dataIso: String): DiaDaSemana {
+    val partes = dataIso.split("-")
+    if (partes.size == 3) {
+        val ano = partes[0].toIntOrNull()
+        val mes = partes[1].toIntOrNull()
+        val dia = partes[2].toIntOrNull()
+        if (ano != null && mes != null && dia != null) {
+            val cal = Calendar.getInstance().apply {
+                set(Calendar.YEAR, ano)
+                set(Calendar.MONTH, mes - 1)
+                set(Calendar.DAY_OF_MONTH, dia)
+            }
+            return DiaDaSemana.fromCalendarDayOfWeek(cal.get(Calendar.DAY_OF_WEEK))
+        }
+    }
+    return DiaDaSemana.SEGUNDA
+}
+
+private fun formatarDataIsoBrCompleta(dataIso: String): String {
+    val partes = dataIso.split("-")
+    return if (partes.size == 3) {
+        val diaSem = diaDaSemanaDeIso(dataIso)
+        "${diaSem.nomeCompleto} • ${partes[2]}/${partes[1]}/${partes[0]}"
+    } else {
+        dataIso
+    }
 }
 
 private fun formatarDataBr(cal: Calendar): String {
@@ -130,14 +204,14 @@ private fun tituloDataSeletor(cal: Calendar, hojeCal: Calendar): String {
     return "$diaSemana • ${formatarDataBr(cal)}/${cal.get(Calendar.YEAR)}"
 }
 
-private fun encontrarAlvoParaAgora(tarefas: List<Tarefa>): AlvoFoco? {
-    if (tarefas.isEmpty()) return null
+private fun encontrarAlvoParaAgora(tarefas: List<Tarefa>, hojeIso: String = formatarDataIso(Calendar.getInstance())): AlvoFoco? {
+    val tarefasHoje = tarefas.filter { it.dataIso == hojeIso }
+    if (tarefasHoje.isEmpty()) return null
     val agora = Calendar.getInstance()
-    val diaAtual = DiaDaSemana.fromCalendarDayOfWeek(agora.get(Calendar.DAY_OF_WEEK))
     val minutosAgora = agora.get(Calendar.HOUR_OF_DAY) * 60 + agora.get(Calendar.MINUTE)
 
-    val compostasHoje = tarefas.filter {
-        it.diaDaSemana == diaAtual && it.tipo == TipoAtividade.COMPOSTA && !it.concluida
+    val compostasHoje = tarefasHoje.filter {
+        it.tipo == TipoAtividade.COMPOSTA && !it.concluida
     }
     if (compostasHoje.isNotEmpty()) {
         val tarefaAtual = compostasHoje.firstOrNull {
@@ -155,10 +229,8 @@ private fun encontrarAlvoParaAgora(tarefas: List<Tarefa>): AlvoFoco? {
         }
     }
 
-    val primeira = tarefas.firstOrNull { it.tipo == TipoAtividade.COMPOSTA && !it.concluida }
-        ?: tarefas.firstOrNull { !it.concluida }
-        ?: tarefas.first()
-    return AlvoFoco(primeira.id, primeira.subAtividades.firstOrNull()?.id)
+    val pendenteHoje = tarefasHoje.firstOrNull { !it.concluida } ?: tarefasHoje.first()
+    return AlvoFoco(pendenteHoje.id, pendenteHoje.subAtividades.firstOrNull()?.id)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -175,10 +247,8 @@ fun TempoTarefaApp(
     onExcluirTemaImportado: (TemaCustomizado) -> Unit = {}
 ) {
     val context = LocalContext.current
-    val hojeCal = remember { Calendar.getInstance() }
-    val diaHoje = remember {
-        DiaDaSemana.fromCalendarDayOfWeek(hojeCal.get(Calendar.DAY_OF_WEEK))
-    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var hojeIsoAtual by remember { mutableStateOf(formatarDataIso(Calendar.getInstance())) }
 
     var tarefas by remember { mutableStateOf(repository.listarTodas()) }
     var registrosTempo by remember {
@@ -186,15 +256,15 @@ fun TempoTarefaApp(
         val iniciais = if (salvos.isNotEmpty()) {
             salvos
         } else {
-            val hojeIso = formatarDataIso(hojeCal)
             buildList {
                 tarefas.forEach { t ->
+                    val dataReg = t.dataIso.ifBlank { hojeIsoAtual }
                     if (t.tempoRegistradoSegundos > 0L) {
-                        add(RegistroTempoDia(hojeIso, t.id, null, t.tempoRegistradoSegundos))
+                        add(RegistroTempoDia(dataReg, t.id, null, t.tempoRegistradoSegundos))
                     }
                     t.subAtividades.forEach { s ->
                         if (s.tempoRegistradoSegundos > 0L) {
-                            add(RegistroTempoDia(hojeIso, t.id, s.id, s.tempoRegistradoSegundos))
+                            add(RegistroTempoDia(dataReg, t.id, s.id, s.tempoRegistradoSegundos))
                         }
                     }
                 }
@@ -210,11 +280,18 @@ fun TempoTarefaApp(
         }
     }
     var abaAtual by remember { mutableStateOf(AbaPrincipal.FOCO) }
-    var diaSelecionadoAgenda by remember { mutableStateOf(diaHoje) }
+    var dataSelecionadaAgendaIso by remember { mutableStateOf(hojeIsoAtual) }
+    val diaSelecionadoAgenda = remember(dataSelecionadaAgendaIso) {
+        diaDaSemanaDeIso(dataSelecionadaAgendaIso)
+    }
     var mostrarDialogNovaTarefa by remember { mutableStateOf(false) }
+    var mostrarDialogCopiarDia by remember { mutableStateOf(false) }
+    var tarefaParaCopiar by remember { mutableStateOf<Tarefa?>(null) }
+    var mensagemAgenda by remember { mutableStateOf<String?>(null) }
     var tarefaEditando by remember { mutableStateOf<Tarefa?>(null) }
     var tarefaCompostaAbertaId by remember { mutableStateOf<String?>(null) }
     var mostrarConfiguracoes by remember { mutableStateOf(false) }
+    var modoVisualizacaoTempo by remember { mutableStateOf(ModoVisualizacaoTempo.LISTA) }
 
     var alvoSelecionado by remember {
         mutableStateOf(
@@ -222,7 +299,7 @@ fun TempoTarefaApp(
                 estadoInicialCronometro != null && (estadoInicialCronometro.rodando || estadoInicialCronometro.segundosAcumulados > 0L) ->
                     AlvoFoco(estadoInicialCronometro.tarefaId, estadoInicialCronometro.subAtividadeId)
                 tarefaInicialId != null -> AlvoFoco(tarefaInicialId)
-                else -> encontrarAlvoParaAgora(tarefas)
+                else -> encontrarAlvoParaAgora(tarefas, hojeIsoAtual)
             }
         )
     }
@@ -308,15 +385,37 @@ fun TempoTarefaApp(
         }
     }
 
-    LaunchedEffect(tarefas) {
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val novoHoje = formatarDataIso(Calendar.getInstance())
+                if (novoHoje != hojeIsoAtual) {
+                    val hojeAntigo = hojeIsoAtual
+                    hojeIsoAtual = novoHoje
+                    if (dataSelecionadaAgendaIso == hojeAntigo) {
+                        dataSelecionadaAgendaIso = novoHoje
+                    }
+                    if (!cronometroRodando && segundosAcumulados == 0L) {
+                        alvoSelecionado = encontrarAlvoParaAgora(tarefas, novoHoje)
+                    }
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(tarefas, hojeIsoAtual) {
         val atual = alvoSelecionado
-        val tarefaExiste = atual != null && tarefas.any { it.id == atual.tarefaId }
-        if (!tarefaExiste) {
-            alvoSelecionado = encontrarAlvoParaAgora(tarefas)
-        } else if (atual != null && atual.subAtividadeId != null) {
-            val tarefa = tarefas.first { it.id == atual.tarefaId }
-            if (tarefa.subAtividades.none { it.id == atual.subAtividadeId }) {
-                alvoSelecionado = AlvoFoco(tarefa.id, null)
+        val tarefaEncontrada = atual?.let { a -> tarefas.firstOrNull { it.id == a.tarefaId } }
+        val sessaoAtiva = cronometroRodando || segundosAcumulados > 0L
+        if (tarefaEncontrada == null) {
+            alvoSelecionado = encontrarAlvoParaAgora(tarefas, hojeIsoAtual)
+        } else if (!sessaoAtiva && tarefaEncontrada.dataIso != hojeIsoAtual) {
+            alvoSelecionado = encontrarAlvoParaAgora(tarefas, hojeIsoAtual)
+        } else if (atual.subAtividadeId != null) {
+            if (tarefaEncontrada.subAtividades.none { it.id == atual.subAtividadeId }) {
+                alvoSelecionado = AlvoFoco(tarefaEncontrada.id, null)
             }
         }
     }
@@ -328,24 +427,20 @@ fun TempoTarefaApp(
 
     fun registrarTempoNoDia(alvo: AlvoFoco, segundos: Long) {
         if (segundos <= 0L) return
-        val hojeIso = formatarDataIso(Calendar.getInstance())
-        val existenteIdx = registrosTempo.indexOfFirst {
-            it.dataIso == hojeIso &&
-                it.tarefaId == alvo.tarefaId &&
-                it.subAtividadeId == alvo.subAtividadeId
-        }
-        val novosRegistros = if (existenteIdx >= 0) {
-            registrosTempo.mapIndexed { idx, reg ->
-                if (idx == existenteIdx) reg.copy(segundos = reg.segundos + segundos) else reg
-            }
-        } else {
-            registrosTempo + RegistroTempoDia(
-                dataIso = hojeIso,
-                tarefaId = alvo.tarefaId,
-                subAtividadeId = alvo.subAtividadeId,
-                segundos = segundos
-            )
-        }
+        val agora = Calendar.getInstance()
+        val hojeIso = formatarDataIso(agora)
+        val fimMin = (agora.get(Calendar.HOUR_OF_DAY) * 60 + agora.get(Calendar.MINUTE)).coerceIn(1, 1440)
+        val duracaoMin = ((segundos + 59L) / 60L).toInt().coerceAtLeast(1)
+        val inicioMin = (fimMin - duracaoMin).coerceIn(0, (fimMin - 1).coerceAtLeast(0))
+
+        val novosRegistros = registrosTempo + RegistroTempoDia(
+            dataIso = hojeIso,
+            tarefaId = alvo.tarefaId,
+            subAtividadeId = alvo.subAtividadeId,
+            segundos = segundos,
+            inicioMinutoDia = inicioMin,
+            fimMinutoDia = fimMin
+        )
         registrosTempo = novosRegistros
         repository.salvarRegistrosTempo(novosRegistros)
     }
@@ -460,9 +555,13 @@ fun TempoTarefaApp(
                         Text("TempoTarefa", fontWeight = FontWeight.Bold)
                         Text(
                             text = when (abaAtual) {
-                                AbaPrincipal.TEMPO -> "Tempo por Atividade"
+                                AbaPrincipal.TEMPO -> if (modoVisualizacaoTempo == ModoVisualizacaoTempo.LISTA) {
+                                    "Tempo por Atividade"
+                                } else {
+                                    "Mapa de 24h"
+                                }
                                 AbaPrincipal.FOCO -> "Modo Foco"
-                                AbaPrincipal.AGENDA -> "Agenda • ${diaSelecionadoAgenda.nomeCompleto}"
+                                AbaPrincipal.AGENDA -> "Agenda • ${formatarDataIsoBrCompleta(dataSelecionadaAgendaIso)}"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -470,6 +569,22 @@ fun TempoTarefaApp(
                     }
                 },
                 actions = {
+                    if (abaAtual == AbaPrincipal.TEMPO) {
+                        TextButton(
+                            onClick = {
+                                modoVisualizacaoTempo = if (modoVisualizacaoTempo == ModoVisualizacaoTempo.LISTA) {
+                                    ModoVisualizacaoTempo.GRADE_24H
+                                } else {
+                                    ModoVisualizacaoTempo.LISTA
+                                }
+                            }
+                        ) {
+                            IconeModoVisualizacaoTempo(
+                                modoAtual = modoVisualizacaoTempo,
+                                cor = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
                     TextButton(onClick = { mostrarConfiguracoes = true }) {
                         Text("⚙", style = MaterialTheme.typography.titleLarge)
                     }
@@ -524,6 +639,8 @@ fun TempoTarefaApp(
                     TelaTempoAtividades(
                         tarefas = tarefas,
                         registrosTempo = registrosTempo,
+                        hojeIso = hojeIsoAtual,
+                        modoVisualizacao = modoVisualizacaoTempo,
                         alvoEmAndamento = if (segundosSessao > 0) alvoSelecionado else null,
                         segundosEmAndamento = segundosSessao,
                         onIrParaFoco = { alvo ->
@@ -539,6 +656,7 @@ fun TempoTarefaApp(
                 AbaPrincipal.FOCO -> {
                     TelaFocoPrincipal(
                         tarefas = tarefas,
+                        hojeIso = hojeIsoAtual,
                         alvoSelecionado = alvoSelecionado,
                         cronometroRodando = cronometroRodando,
                         segundosSessao = segundosSessao,
@@ -563,6 +681,7 @@ fun TempoTarefaApp(
                         onAlternarCronometro = { alternarCronometro() },
                         onSalvarTempo = { salvarTempoAtual() },
                         onIrParaAgenda = {
+                            dataSelecionadaAgendaIso = hojeIsoAtual
                             abaAtual = AbaPrincipal.AGENDA
                             mostrarDialogNovaTarefa = true
                         }
@@ -572,8 +691,18 @@ fun TempoTarefaApp(
                 AbaPrincipal.AGENDA -> {
                     TelaAgendaCalendario(
                         tarefas = tarefas,
-                        diaSelecionado = diaSelecionadoAgenda,
-                        onSelecionarDia = { diaSelecionadoAgenda = it },
+                        hojeIso = hojeIsoAtual,
+                        dataSelecionadaIso = dataSelecionadaAgendaIso,
+                        mensagemAgenda = mensagemAgenda,
+                        onLimparMensagem = { mensagemAgenda = null },
+                        onSelecionarDataIso = { novaDataIso ->
+                            dataSelecionadaAgendaIso = novaDataIso
+                            mensagemAgenda = null
+                        },
+                        onAbrirCopiarDia = {
+                            mensagemAgenda = null
+                            mostrarDialogCopiarDia = true
+                        },
                         onAbrirComposta = { tarefa ->
                             tarefaCompostaAbertaId = tarefa.id
                         },
@@ -597,12 +726,9 @@ fun TempoTarefaApp(
                         onEditar = { tarefa ->
                             tarefaEditando = tarefa
                         },
-                        onExcluir = { tarefa ->
-                            if (alvoSelecionado?.tarefaId == tarefa.id) {
-                                zerarCronometro()
-                            }
-                            agendador.cancelar(tarefa.id)
-                            atualizarTarefas(tarefas.filterNot { it.id == tarefa.id })
+                        onCopiarTarefa = { tarefa ->
+                            mensagemAgenda = null
+                            tarefaParaCopiar = tarefa
                         }
                     )
                 }
@@ -615,7 +741,7 @@ fun TempoTarefaApp(
         val outrasCompostasNoDia = remember(tarefas, tarefaParaEditar) {
             tarefas.filter {
                 it.id != tarefaParaEditar.id &&
-                    it.diaDaSemana == tarefaParaEditar.diaDaSemana &&
+                    it.dataIso == tarefaParaEditar.dataIso &&
                     it.tipo == TipoAtividade.COMPOSTA
             }
         }
@@ -623,6 +749,18 @@ fun TempoTarefaApp(
             tarefa = tarefaParaEditar,
             outrasCompostasNoDia = outrasCompostasNoDia,
             onDismiss = { tarefaEditando = null },
+            onExcluir = {
+                if (alvoSelecionado?.tarefaId == tarefaParaEditar.id) {
+                    zerarCronometro()
+                }
+                agendador.cancelar(tarefaParaEditar.id)
+                atualizarTarefas(tarefas.filterNot { it.id == tarefaParaEditar.id })
+                tarefaEditando = null
+            },
+            onCopiar = {
+                tarefaEditando = null
+                tarefaParaCopiar = tarefaParaEditar
+            },
             onConfirm = { novoTitulo, hIni, mIni, hFim, mFim, lembrete ->
                 val editada = tarefaParaEditar.copy(
                     titulo = novoTitulo.trim(),
@@ -646,14 +784,76 @@ fun TempoTarefaApp(
         )
     }
 
+    val alvoCopiaUnica = tarefaParaCopiar
+    if (alvoCopiaUnica != null) {
+        CopiarAtividadesDialog(
+            tituloDialog = "Copiar \"${alvoCopiaUnica.titulo}\"",
+            dataOrigemIso = alvoCopiaUnica.dataIso,
+            tarefasParaCopiar = listOf(alvoCopiaUnica),
+            todasTarefas = tarefas,
+            onDismiss = { tarefaParaCopiar = null },
+            onConfirmarDestino = { dataDestinoIso ->
+                val resultado = clonarTarefasParaData(
+                    tarefasOrigem = listOf(alvoCopiaUnica),
+                    dataDestinoIso = dataDestinoIso,
+                    tarefasExistentes = tarefas
+                )
+                if (resultado.copiadas.isNotEmpty()) {
+                    val novaLista = tarefas + resultado.copiadas
+                    atualizarTarefas(novaLista)
+                    resultado.copiadas.filter { it.lembreteAtivo }.forEach { agendador.agendar(it) }
+                    mensagemAgenda = "Atividade copiada para ${formatarDataIsoBrCompleta(dataDestinoIso)}."
+                } else {
+                    mensagemAgenda = "Conflito de horário: já existe um evento nesse intervalo em ${formatarDataIsoBrCompleta(dataDestinoIso)}."
+                }
+                tarefaParaCopiar = null
+            }
+        )
+    }
+
+    if (mostrarDialogCopiarDia) {
+        val tarefasDoDiaOrigem = remember(tarefas, dataSelecionadaAgendaIso) {
+            tarefas.filter { it.dataIso == dataSelecionadaAgendaIso }
+        }
+        CopiarAtividadesDialog(
+            tituloDialog = "Copiar atividades do dia",
+            dataOrigemIso = dataSelecionadaAgendaIso,
+            tarefasParaCopiar = tarefasDoDiaOrigem,
+            todasTarefas = tarefas,
+            onDismiss = { mostrarDialogCopiarDia = false },
+            onConfirmarDestino = { dataDestinoIso ->
+                val resultado = clonarTarefasParaData(
+                    tarefasOrigem = tarefasDoDiaOrigem,
+                    dataDestinoIso = dataDestinoIso,
+                    tarefasExistentes = tarefas
+                )
+                if (resultado.copiadas.isNotEmpty()) {
+                    val novaLista = tarefas + resultado.copiadas
+                    atualizarTarefas(novaLista)
+                    resultado.copiadas.filter { it.lembreteAtivo }.forEach { agendador.agendar(it) }
+                    mensagemAgenda = buildString {
+                        append("${resultado.copiadas.size} atividade(s) copiada(s) para ${formatarDataIsoBrCompleta(dataDestinoIso)}.")
+                        if (resultado.ignoradasPorConflito > 0) {
+                            append(" (${resultado.ignoradasPorConflito} ignorada(s) por conflito de horário.)")
+                        }
+                    }
+                } else {
+                    mensagemAgenda = "Nenhuma atividade copiada (conflito de horário no dia de destino)."
+                }
+                mostrarDialogCopiarDia = false
+            }
+        )
+    }
+
     if (mostrarDialogNovaTarefa) {
-        val compostasDoDia = remember(tarefas, diaSelecionadoAgenda) {
+        val compostasDoDia = remember(tarefas, dataSelecionadaAgendaIso) {
             tarefas.filter {
-                it.diaDaSemana == diaSelecionadoAgenda && it.tipo == TipoAtividade.COMPOSTA
+                it.dataIso == dataSelecionadaAgendaIso && it.tipo == TipoAtividade.COMPOSTA
             }
         }
         NovaTarefaDialog(
             diaInicial = diaSelecionadoAgenda,
+            dataIso = dataSelecionadaAgendaIso,
             compostasExistentesNoDia = compostasDoDia,
             onDismiss = { mostrarDialogNovaTarefa = false },
             onConfirm = { titulo, dia, horaInicio, minInicio, horaFim, minFim, tipo, lembreteAtivo ->
@@ -661,6 +861,7 @@ fun TempoTarefaApp(
                     id = UUID.randomUUID().toString(),
                     titulo = titulo.trim(),
                     diaDaSemana = dia,
+                    dataIso = dataSelecionadaAgendaIso,
                     hora = if (tipo == TipoAtividade.COMPOSTA) horaInicio else 0,
                     minuto = if (tipo == TipoAtividade.COMPOSTA) minInicio else 0,
                     horaFim = if (tipo == TipoAtividade.COMPOSTA) horaFim else 0,
@@ -674,7 +875,7 @@ fun TempoTarefaApp(
                     agendador.agendar(nova)
                 }
                 if (alvoSelecionado == null) {
-                    alvoSelecionado = encontrarAlvoParaAgora(novaLista) ?: AlvoFoco(nova.id)
+                    alvoSelecionado = encontrarAlvoParaAgora(novaLista, hojeIsoAtual)
                 }
                 mostrarDialogNovaTarefa = false
             }
@@ -1116,7 +1317,7 @@ private fun TelaDetalhesEvento(
                     Column {
                         Text(tarefa.titulo, fontWeight = FontWeight.Bold)
                         Text(
-                            text = "${tarefa.diaDaSemana.nomeCompleto} • ${tarefa.intervaloFormatado()}",
+                            text = "${tarefa.dataCompletaFormatada()} • ${tarefa.intervaloFormatado()}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1310,7 +1511,10 @@ private fun NovaSubAtividadeDialog(
             }
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 OutlinedTextField(
                     value = titulo,
                     onValueChange = { titulo = it },
@@ -1318,16 +1522,33 @@ private fun NovaSubAtividadeDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     FilterChip(
                         selected = !ehSimples,
                         onClick = { ehSimples = false },
-                        label = { Text("Tarefa (com horário)") }
+                        modifier = Modifier.weight(1f),
+                        label = {
+                            Text(
+                                text = "Com horário",
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     )
                     FilterChip(
                         selected = ehSimples,
                         onClick = { ehSimples = true },
-                        label = { Text("Simples") }
+                        modifier = Modifier.weight(1f),
+                        label = {
+                            Text(
+                                text = "Simples",
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     )
                 }
                 if (!ehSimples) {
@@ -1403,23 +1624,102 @@ private fun NovaSubAtividadeDialog(
 }
 
 @Composable
+private fun IconeModoVisualizacaoTempo(
+    modoAtual: ModoVisualizacaoTempo,
+    cor: Color
+) {
+    Canvas(modifier = Modifier.size(22.dp)) {
+        val stroke = 2.dp.toPx()
+        if (modoAtual == ModoVisualizacaoTempo.LISTA) {
+            // Mostra ícone de grade 2x3 para indicar "ir para Grade 24h"
+            val cols = 2
+            val rows = 3
+            val gap = 2.5.dp.toPx()
+            val cellW = (size.width - gap * (cols - 1)) / cols
+            val cellH = (size.height - gap * (rows - 1)) / rows
+            for (r in 0 until rows) {
+                for (c in 0 until cols) {
+                    drawRoundRect(
+                        color = cor,
+                        topLeft = Offset(c * (cellW + gap), r * (cellH + gap)),
+                        size = Size(cellW, cellH),
+                        cornerRadius = CornerRadius(1.5.dp.toPx()),
+                        style = Stroke(width = stroke)
+                    )
+                }
+            }
+        } else {
+            // Mostra ícone de lista para indicar "voltar para Lista"
+            val ys = listOf(size.height * 0.20f, size.height * 0.50f, size.height * 0.80f)
+            ys.forEach { y ->
+                drawCircle(
+                    color = cor,
+                    radius = 1.6.dp.toPx(),
+                    center = Offset(size.width * 0.14f, y)
+                )
+                drawLine(
+                    color = cor,
+                    start = Offset(size.width * 0.32f, y),
+                    end = Offset(size.width * 0.92f, y),
+                    strokeWidth = stroke,
+                    cap = StrokeCap.Round
+                )
+            }
+        }
+    }
+}
+
+private data class MiniBarraSubGrade(
+    val subId: String,
+    val titulo: String,
+    val cor: Color,
+    val inicioMin: Int,
+    val fimMin: Int,
+    val progresso: Float,
+    val segundosFeitos: Long
+)
+
+private data class BlocoGrade24h(
+    val id: String,
+    val alvo: AlvoFoco,
+    val titulo: String,
+    val cor: Color,
+    val inicioMin: Int,
+    val fimMin: Int,
+    val progresso: Float,
+    val segundosFeitos: Long,
+    val ehSimples: Boolean,
+    val subBarras: List<MiniBarraSubGrade> = emptyList()
+)
+
+@Composable
 private fun TelaTempoAtividades(
     tarefas: List<Tarefa>,
     registrosTempo: List<RegistroTempoDia>,
+    hojeIso: String,
+    modoVisualizacao: ModoVisualizacaoTempo,
     alvoEmAndamento: AlvoFoco?,
     segundosEmAndamento: Long,
     onIrParaFoco: (AlvoFoco) -> Unit
 ) {
-    val hojeCal = remember { Calendar.getInstance() }
-    val hojeIso = remember { formatarDataIso(hojeCal) }
+    val hojeCal = remember(hojeIso) {
+        val partes = hojeIso.split("-")
+        Calendar.getInstance().apply {
+            if (partes.size == 3) {
+                partes[0].toIntOrNull()?.let { set(Calendar.YEAR, it) }
+                partes[1].toIntOrNull()?.let { set(Calendar.MONTH, it - 1) }
+                partes[2].toIntOrNull()?.let { set(Calendar.DAY_OF_MONTH, it) }
+            }
+        }
+    }
     var diasAtras by remember { mutableIntStateOf(0) }
 
-    val dataSelecionadaCal = remember(diasAtras) {
-        (Calendar.getInstance()).apply {
+    val dataSelecionadaCal = remember(hojeIso, diasAtras) {
+        (hojeCal.clone() as Calendar).apply {
             add(Calendar.DAY_OF_MONTH, -diasAtras)
         }
     }
-    val dataSelecionadaIso = remember(diasAtras) { formatarDataIso(dataSelecionadaCal) }
+    val dataSelecionadaIso = remember(hojeIso, diasAtras) { formatarDataIso(dataSelecionadaCal) }
     val ehHoje = dataSelecionadaIso == hojeIso
 
     val registrosDoDia = remember(registrosTempo, dataSelecionadaIso) {
@@ -1443,11 +1743,128 @@ private fun TelaTempoAtividades(
     }
 
     val totalDia = tarefas.sumOf { tempoTarefaNoDia(it) }
-    val ordenadas = remember(tarefas, registrosDoDia, ehHoje, alvoEmAndamento, segundosEmAndamento) {
-        val base = if (ehHoje) tarefas else tarefas.filter { tempoTarefaNoDia(it) > 0L }
+    val ordenadas = remember(tarefas, registrosDoDia, dataSelecionadaIso, ehHoje, alvoEmAndamento, segundosEmAndamento) {
+        val base = tarefas.filter {
+            it.dataIso == dataSelecionadaIso || tempoTarefaNoDia(it) > 0L
+        }
         base.sortedByDescending { tempoTarefaNoDia(it) }
     }
     val maiorTempo = ordenadas.maxOfOrNull { tempoTarefaNoDia(it) }?.coerceAtLeast(1L) ?: 1L
+
+    val blocosGrade24h = remember(tarefas, registrosDoDia, dataSelecionadaIso, ehHoje, alvoEmAndamento, segundosEmAndamento) {
+        buildList {
+            // 1) Eventos (Compostas) do dia selecionado
+            tarefas.filter {
+                it.dataIso == dataSelecionadaIso &&
+                    it.tipo == TipoAtividade.COMPOSTA &&
+                    it.fimEmMinutos() > it.inicioEmMinutos()
+            }.forEach { tarefa ->
+                val ini = tarefa.inicioEmMinutos().coerceIn(0, 1439)
+                val fim = tarefa.fimEmMinutos().coerceIn(ini + 1, 1440)
+                val planejadoSeg = ((fim - ini) * 60L).coerceAtLeast(60L)
+                val feitoSeg = tempoTarefaNoDia(tarefa)
+                val progresso = (feitoSeg.toFloat() / planejadoSeg.toFloat()).coerceIn(0f, 1f)
+                val corEvento = corParaAtividade(tarefa.id)
+
+                val subBarras = tarefa.subAtividades.mapNotNull { sub ->
+                    val subFeitoSeg = tempoSubNoDia(tarefa.id, sub.id)
+                    if (!sub.ehSimples && sub.fimEmMinutos() > sub.inicioEmMinutos()) {
+                        val sIni = sub.inicioEmMinutos().coerceIn(ini, fim - 1)
+                        val sFim = sub.fimEmMinutos().coerceIn(sIni + 1, fim)
+                        val sPlanejado = ((sFim - sIni) * 60L).coerceAtLeast(60L)
+                        MiniBarraSubGrade(
+                            subId = sub.id,
+                            titulo = sub.titulo,
+                            cor = corParaAtividade("${tarefa.id}_${sub.id}"),
+                            inicioMin = sIni,
+                            fimMin = sFim,
+                            progresso = (subFeitoSeg.toFloat() / sPlanejado.toFloat()).coerceIn(0f, 1f),
+                            segundosFeitos = subFeitoSeg
+                        )
+                    } else {
+                        // Sub-atividade simples só entra se foi focada com intervalo real
+                        val regSub = registrosDoDia.lastOrNull {
+                            it.tarefaId == tarefa.id && it.subAtividadeId == sub.id &&
+                                it.inicioMinutoDia != null && it.fimMinutoDia != null
+                        }
+                        if (regSub != null) {
+                            MiniBarraSubGrade(
+                                subId = sub.id,
+                                titulo = sub.titulo,
+                                cor = corParaAtividade("${tarefa.id}_${sub.id}"),
+                                inicioMin = regSub.inicioMinutoDia!!,
+                                fimMin = regSub.fimMinutoDia!!,
+                                progresso = 1f,
+                                segundosFeitos = subFeitoSeg
+                            )
+                        } else null
+                    }
+                }
+
+                add(
+                    BlocoGrade24h(
+                        id = "evento_${tarefa.id}",
+                        alvo = AlvoFoco(tarefa.id),
+                        titulo = tarefa.titulo,
+                        cor = corEvento,
+                        inicioMin = ini,
+                        fimMin = fim,
+                        progresso = progresso,
+                        segundosFeitos = feitoSeg,
+                        ehSimples = false,
+                        subBarras = subBarras
+                    )
+                )
+            }
+
+            // 2) Atividades Simples que foram focadas no dia (cada sessão no horário real)
+            val tarefasPorId = tarefas.associateBy { it.id }
+            registrosDoDia
+                .filter { it.subAtividadeId == null && it.inicioMinutoDia != null && it.fimMinutoDia != null }
+                .forEachIndexed { index, reg ->
+                    val tarefa = tarefasPorId[reg.tarefaId] ?: return@forEachIndexed
+                    if (tarefa.tipo != TipoAtividade.SIMPLES) return@forEachIndexed
+                    val ini = reg.inicioMinutoDia!!.coerceIn(0, 1439)
+                    val fim = reg.fimMinutoDia!!.coerceIn(ini + 1, 1440)
+                    add(
+                        BlocoGrade24h(
+                            id = "simples_${tarefa.id}_${ini}_${fim}_$index",
+                            alvo = AlvoFoco(tarefa.id),
+                            titulo = tarefa.titulo,
+                            cor = corParaAtividade(tarefa.id),
+                            inicioMin = ini,
+                            fimMin = fim,
+                            progresso = 1f,
+                            segundosFeitos = reg.segundos,
+                            ehSimples = true
+                        )
+                    )
+                }
+
+            // 3) Sessão em andamento agora para uma atividade Simples
+            if (ehHoje && alvoEmAndamento != null && segundosEmAndamento > 0L && alvoEmAndamento.subAtividadeId == null) {
+                val tarefaAtiva = tarefasPorId[alvoEmAndamento.tarefaId]
+                if (tarefaAtiva != null && tarefaAtiva.tipo == TipoAtividade.SIMPLES) {
+                    val agoraMin = minutoDoDiaAtual().coerceIn(1, 1440)
+                    val durMin = ((segundosEmAndamento + 59L) / 60L).toInt().coerceAtLeast(1)
+                    val iniMin = (agoraMin - durMin).coerceIn(0, (agoraMin - 1).coerceAtLeast(0))
+                    add(
+                        BlocoGrade24h(
+                            id = "simples_ativa_${tarefaAtiva.id}",
+                            alvo = AlvoFoco(tarefaAtiva.id),
+                            titulo = tarefaAtiva.titulo,
+                            cor = corParaAtividade(tarefaAtiva.id),
+                            inicioMin = iniMin,
+                            fimMin = agoraMin,
+                            progresso = 1f,
+                            segundosFeitos = segundosEmAndamento,
+                            ehSimples = true
+                        )
+                    )
+                }
+            }
+        }
+    }
 
     if (tarefas.isEmpty()) {
         Column(
@@ -1541,6 +1958,24 @@ private fun TelaTempoAtividades(
             }
         }
 
+        if (modoVisualizacao == ModoVisualizacaoTempo.GRADE_24H) {
+            item {
+                Grade24HorasCard(
+                    blocos = blocosGrade24h,
+                    onSelecionarAlvo = onIrParaFoco
+                )
+            }
+            if (blocosGrade24h.isNotEmpty()) {
+                item {
+                    LegendaGrade24hCard(
+                        blocos = blocosGrade24h,
+                        onSelecionarAlvo = onIrParaFoco
+                    )
+                }
+            }
+            return@LazyColumn
+        }
+
         if (ordenadas.isEmpty()) {
             item {
                 Card(
@@ -1562,6 +1997,7 @@ private fun TelaTempoAtividades(
         items(ordenadas, key = { it.id }) { tarefa ->
             val segundos = tempoTarefaNoDia(tarefa)
             val progresso = (segundos.toFloat() / maiorTempo.toFloat()).coerceIn(0f, 1f)
+            val corAtividade = corParaAtividade(tarefa.id)
 
             Card(
                 modifier = Modifier
@@ -1577,6 +2013,13 @@ private fun TelaTempoAtividades(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Box(
+                            modifier = Modifier
+                                .size(10.dp)
+                                .clip(CircleShape)
+                                .background(corAtividade)
+                        )
+                        Spacer(Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = tarefa.titulo,
@@ -1585,9 +2028,9 @@ private fun TelaTempoAtividades(
                             )
                             Text(
                                 text = if (tarefa.tipo == TipoAtividade.COMPOSTA) {
-                                    "${tarefa.diaDaSemana.nomeCompleto} • ${tarefa.intervaloFormatado()} • Composta"
+                                    "${tarefa.dataCurtaFormatada()} (${tarefa.diaDaSemana.sigla}) • ${tarefa.intervaloFormatado()} • Composta"
                                 } else {
-                                    "${tarefa.diaDaSemana.nomeCompleto} • Simples"
+                                    "${tarefa.dataCurtaFormatada()} (${tarefa.diaDaSemana.sigla}) • Simples"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1612,7 +2055,7 @@ private fun TelaTempoAtividades(
                             .fillMaxWidth()
                             .height(6.dp)
                             .clip(MaterialTheme.shapes.extraSmall),
-                        color = MaterialTheme.colorScheme.primary,
+                        color = corAtividade,
                         trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
                     )
 
@@ -1656,10 +2099,319 @@ private fun TelaTempoAtividades(
     }
 }
 
+@Composable
+private fun Grade24HorasCard(
+    blocos: List<BlocoGrade24h>,
+    onSelecionarAlvo: (AlvoFoco) -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        )
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "Planilha do dia (12 × 2h • cada célula = 1h)",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            // 12 linhas x 2 colunas = 24 células de 1 hora (00:00 até 23:59)
+            for (linha in 0 until 12) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    for (coluna in 0 until 2) {
+                        val hora = linha * 2 + coluna
+                        val inicioCelula = hora * 60
+                        val fimCelula = (hora + 1) * 60
+                        val labelHora = if (hora == 23) {
+                            "23:00 – 23:59"
+                        } else {
+                            "${hora.toString().padStart(2, '0')}:00 – ${(hora + 1).toString().padStart(2, '0')}:00"
+                        }
+
+                        val blocosDaHora = blocos.filter {
+                            it.inicioMin < fimCelula && it.fimMin > inicioCelula
+                        }
+
+                        CelulaHoraGrade(
+                            labelHora = labelHora,
+                            inicioCelula = inicioCelula,
+                            fimCelula = fimCelula,
+                            blocos = blocosDaHora,
+                            onSelecionarAlvo = onSelecionarAlvo,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CelulaHoraGrade(
+    labelHora: String,
+    inicioCelula: Int,
+    fimCelula: Int,
+    blocos: List<BlocoGrade24h>,
+    onSelecionarAlvo: (AlvoFoco) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val primeiroAlvo = blocos.firstOrNull()?.alvo
+    val borderColor = MaterialTheme.colorScheme.outlineVariant
+    val fundoVazio = MaterialTheme.colorScheme.background
+
+    Column(
+        modifier = modifier
+            .clip(MaterialTheme.shapes.small)
+            .background(fundoVazio)
+            .border(1.dp, borderColor, MaterialTheme.shapes.small)
+            .then(
+                if (primeiroAlvo != null) {
+                    Modifier.clickable { onSelecionarAlvo(primeiroAlvo) }
+                } else Modifier
+            )
+            .padding(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(
+            text = labelHora,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false
+        )
+
+        // Barra visual proporcional aos 60 minutos desta célula
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(32.dp)
+                .clip(MaterialTheme.shapes.extraSmall)
+                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val larguraTotal = size.width
+                val alturaTotal = size.height
+
+                blocos.forEach { bloco ->
+                    val segIni = bloco.inicioMin.coerceIn(inicioCelula, fimCelula)
+                    val segFim = bloco.fimMin.coerceIn(inicioCelula, fimCelula)
+                    if (segFim <= segIni) return@forEach
+
+                    val xIni = ((segIni - inicioCelula) / 60f) * larguraTotal
+                    val xFim = ((segFim - inicioCelula) / 60f) * larguraTotal
+                    val w = (xFim - xIni).coerceAtLeast(2f)
+
+                    // 1) Fundo planejado da atividade (cor suave)
+                    drawRect(
+                        color = bloco.cor.copy(alpha = 0.24f),
+                        topLeft = Offset(xIni, 0f),
+                        size = Size(w, alturaTotal)
+                    )
+
+                    // 2) Preenchimento cumprido da atividade (vai enchendo proporcionalmente)
+                    val preenchidoMinGlobal = bloco.inicioMin + ((bloco.fimMin - bloco.inicioMin) * bloco.progresso)
+                    val preenchidoCelula = preenchidoMinGlobal.coerceIn(segIni.toFloat(), segFim.toFloat())
+                    val xPreenchidoFim = ((preenchidoCelula - inicioCelula) / 60f) * larguraTotal
+                    val wPreenchido = (xPreenchidoFim - xIni).coerceAtLeast(0f)
+
+                    val temSubBarrasNaHora = bloco.subBarras.any {
+                        it.inicioMin < fimCelula && it.fimMin > inicioCelula
+                    }
+                    val alturaEvento = if (temSubBarrasNaHora) alturaTotal * 0.48f else alturaTotal
+
+                    if (wPreenchido > 0f) {
+                        drawRect(
+                            color = bloco.cor.copy(alpha = 0.85f),
+                            topLeft = Offset(xIni, 0f),
+                            size = Size(wPreenchido, alturaEvento)
+                        )
+                    }
+
+                    // Borda esquerda marcando início da barra
+                    drawRect(
+                        color = bloco.cor,
+                        topLeft = Offset(xIni, 0f),
+                        size = Size(2.dp.toPx().coerceAtMost(w), alturaTotal)
+                    )
+
+                    // 3) Sub-atividades separadas dentro da barra do evento (faixa inferior)
+                    if (temSubBarrasNaHora) {
+                        val subTop = alturaTotal * 0.54f
+                        val subAltura = alturaTotal * 0.40f
+                        bloco.subBarras.forEach { sub ->
+                            val sIni = sub.inicioMin.coerceIn(inicioCelula, fimCelula)
+                            val sFim = sub.fimMin.coerceIn(inicioCelula, fimCelula)
+                            if (sFim <= sIni) return@forEach
+
+                            val sxIni = ((sIni - inicioCelula) / 60f) * larguraTotal
+                            val sxFim = ((sFim - inicioCelula) / 60f) * larguraTotal
+                            val sw = (sxFim - sxIni).coerceAtLeast(2f)
+
+                            // Fundo planejado da sub-atividade
+                            drawRoundRect(
+                                color = sub.cor.copy(alpha = 0.35f),
+                                topLeft = Offset(sxIni, subTop),
+                                size = Size(sw, subAltura),
+                                cornerRadius = CornerRadius(2.dp.toPx())
+                            )
+
+                            // Preenchimento individual da sub-atividade
+                            val subPreenchidoGlobal = sub.inicioMin + ((sub.fimMin - sub.inicioMin) * sub.progresso)
+                            val subPreenchidoCelula = subPreenchidoGlobal.coerceIn(sIni.toFloat(), sFim.toFloat())
+                            val sxFillFim = ((subPreenchidoCelula - inicioCelula) / 60f) * larguraTotal
+                            val swFill = (sxFillFim - sxIni).coerceAtLeast(0f)
+                            if (swFill > 0f) {
+                                drawRoundRect(
+                                    color = sub.cor,
+                                    topLeft = Offset(sxIni, subTop),
+                                    size = Size(swFill, subAltura),
+                                    cornerRadius = CornerRadius(2.dp.toPx())
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        val textoResumo = when {
+            blocos.isEmpty() -> "Livre"
+            blocos.size == 1 -> blocos.first().titulo
+            else -> "${blocos.first().titulo} +${blocos.size - 1}"
+        }
+        Text(
+            text = textoResumo,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (blocos.isEmpty()) {
+                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            },
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun LegendaGrade24hCard(
+    blocos: List<BlocoGrade24h>,
+    onSelecionarAlvo: (AlvoFoco) -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        )
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "Legenda das atividades no dia",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold
+            )
+
+            blocos.forEach { bloco ->
+                val pct = (bloco.progresso * 100).toInt().coerceIn(0, 100)
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onSelecionarAlvo(bloco.alvo) }
+                            .padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(10.dp)
+                                .clip(CircleShape)
+                                .background(bloco.cor)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = bloco.titulo,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${formatarMinutoDia(bloco.inicioMin)} – ${formatarMinutoDia(bloco.fimMin)}" +
+                                    if (bloco.ehSimples) " • Simples (Foco)" else " • $pct% cumprido",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = formatarDuracao(bloco.segundosFeitos),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+
+                    bloco.subBarras.forEach { sub ->
+                        val subPct = (sub.progresso * 100).toInt().coerceIn(0, 100)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onSelecionarAlvo(AlvoFoco(bloco.alvo.tarefaId, sub.subId)) }
+                                .padding(start = 18.dp, top = 2.dp, bottom = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(sub.cor)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "${sub.titulo} (${formatarMinutoDia(sub.inicioMin)}–${formatarMinutoDia(sub.fimMin)}) • $subPct%",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = formatarDuracao(sub.segundosFeitos),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TelaFocoPrincipal(
     tarefas: List<Tarefa>,
+    hojeIso: String,
     alvoSelecionado: AlvoFoco?,
     cronometroRodando: Boolean,
     segundosSessao: Long,
@@ -1675,6 +2427,19 @@ private fun TelaFocoPrincipal(
     val tarefaAtual = tarefas.firstOrNull { it.id == alvoSelecionado?.tarefaId }
     val subAtual = tarefaAtual?.subAtividades?.firstOrNull { it.id == alvoSelecionado?.subAtividadeId }
 
+    val tarefasDeHoje = remember(tarefas, hojeIso, tarefaAtual, cronometroRodando, segundosSessao) {
+        tarefas
+            .filter {
+                it.dataIso == hojeIso ||
+                    (it.id == tarefaAtual?.id && (cronometroRodando || segundosSessao > 0L))
+            }
+            .sortedWith(
+                compareBy<Tarefa> { it.tipo == TipoAtividade.SIMPLES }
+                    .thenBy { it.hora }
+                    .thenBy { it.minuto }
+            )
+    }
+
     val tempoAcumuladoAtual = when {
         subAtual != null -> subAtual.tempoRegistradoSegundos
         tarefaAtual != null -> tarefaAtual.tempoTotalSegundos()
@@ -1688,15 +2453,15 @@ private fun TelaFocoPrincipal(
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        if (tarefas.isEmpty()) {
+        if (tarefasDeHoje.isEmpty()) {
             Text(
-                text = "Nenhuma atividade programada ainda",
+                text = "Nenhuma atividade programada para hoje",
                 style = MaterialTheme.typography.titleMedium,
                 textAlign = TextAlign.Center
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "Cadastre sua primeira atividade na Agenda para começar a cronometrar.",
+                text = "Cadastre uma atividade para hoje na Agenda ou copie de outro dia para começar a cronometrar.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
@@ -1706,7 +2471,7 @@ private fun TelaFocoPrincipal(
                 onClick = onIrParaAgenda,
                 shape = MaterialTheme.shapes.medium
             ) {
-                Text("Criar primeira atividade")
+                Text("Adicionar atividade para hoje")
             }
             return
         }
@@ -1721,14 +2486,14 @@ private fun TelaFocoPrincipal(
                 value = tarefaAtual?.titulo ?: "Selecione uma atividade",
                 onValueChange = {},
                 readOnly = true,
-                label = { Text("Evento / Atividade") },
+                label = { Text("Evento / Atividade de hoje") },
                 supportingText = tarefaAtual?.let { t ->
                     {
                         Text(
                             if (t.tipo == TipoAtividade.COMPOSTA) {
-                                "${t.diaDaSemana.sigla} • ${t.intervaloFormatado()}"
+                                "${t.dataCurtaFormatada()} (${t.diaDaSemana.sigla}) • ${t.intervaloFormatado()}"
                             } else {
-                                "${t.diaDaSemana.sigla} • Simples"
+                                "${t.dataCurtaFormatada()} (${t.diaDaSemana.sigla}) • Simples"
                             }
                         )
                     }
@@ -1743,16 +2508,16 @@ private fun TelaFocoPrincipal(
                 expanded = menuTarefaAberto,
                 onDismissRequest = { menuTarefaAberto = false }
             ) {
-                tarefas.forEach { tarefa ->
+                tarefasDeHoje.forEach { tarefa ->
                     DropdownMenuItem(
                         text = {
                             Column {
                                 Text(tarefa.titulo, fontWeight = FontWeight.Medium)
                                 Text(
                                     text = if (tarefa.tipo == TipoAtividade.COMPOSTA) {
-                                        "${tarefa.diaDaSemana.nomeCompleto} • ${tarefa.intervaloFormatado()}"
+                                        "${tarefa.dataCurtaFormatada()} (${tarefa.diaDaSemana.sigla}) • ${tarefa.intervaloFormatado()}"
                                     } else {
-                                        "${tarefa.diaDaSemana.nomeCompleto} • Simples"
+                                        "${tarefa.dataCurtaFormatada()} (${tarefa.diaDaSemana.sigla}) • Simples"
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1869,34 +2634,110 @@ private fun TelaFocoPrincipal(
     }
 }
 
+private data class ResultadoCopiaTarefas(
+    val copiadas: List<Tarefa>,
+    val ignoradasPorConflito: Int
+)
+
+private fun clonarTarefasParaData(
+    tarefasOrigem: List<Tarefa>,
+    dataDestinoIso: String,
+    tarefasExistentes: List<Tarefa>
+): ResultadoCopiaTarefas {
+    val diaDestino = diaDaSemanaDeIso(dataDestinoIso)
+    val compostasOcupadas = tarefasExistentes
+        .filter { it.dataIso == dataDestinoIso && it.tipo == TipoAtividade.COMPOSTA }
+        .toMutableList()
+
+    val novas = mutableListOf<Tarefa>()
+    var conflitos = 0
+
+    tarefasOrigem.forEach { origem ->
+        if (origem.tipo == TipoAtividade.COMPOSTA) {
+            val conflita = compostasOcupadas.any {
+                intervalosConflitam(
+                    origem.inicioEmMinutos(),
+                    origem.fimEmMinutos(),
+                    it.inicioEmMinutos(),
+                    it.fimEmMinutos()
+                )
+            }
+            if (conflita) {
+                conflitos += 1
+                return@forEach
+            }
+        }
+
+        val clone = origem.copy(
+            id = UUID.randomUUID().toString(),
+            diaDaSemana = diaDestino,
+            dataIso = dataDestinoIso,
+            tempoRegistradoSegundos = 0L,
+            concluida = false,
+            subAtividades = origem.subAtividades.map { sub ->
+                sub.copy(
+                    id = UUID.randomUUID().toString(),
+                    tempoRegistradoSegundos = 0L,
+                    concluida = false
+                )
+            }
+        )
+        novas.add(clone)
+        if (clone.tipo == TipoAtividade.COMPOSTA) {
+            compostasOcupadas.add(clone)
+        }
+    }
+
+    return ResultadoCopiaTarefas(copiadas = novas, ignoradasPorConflito = conflitos)
+}
+
 @Composable
 private fun TelaAgendaCalendario(
     tarefas: List<Tarefa>,
-    diaSelecionado: DiaDaSemana,
-    onSelecionarDia: (DiaDaSemana) -> Unit,
+    hojeIso: String,
+    dataSelecionadaIso: String,
+    mensagemAgenda: String?,
+    onLimparMensagem: () -> Unit,
+    onSelecionarDataIso: (String) -> Unit,
+    onAbrirCopiarDia: () -> Unit,
     onAbrirComposta: (Tarefa) -> Unit,
     onIniciarFoco: (Tarefa) -> Unit,
     onAlternarConcluida: (Tarefa, Boolean) -> Unit,
     onEditar: (Tarefa) -> Unit,
-    onExcluir: (Tarefa) -> Unit
+    onCopiarTarefa: (Tarefa) -> Unit
 ) {
-    val hoje = remember { Calendar.getInstance() }
-    var anoExibido by remember { mutableIntStateOf(hoje.get(Calendar.YEAR)) }
-    var mesExibido by remember { mutableIntStateOf(hoje.get(Calendar.MONTH)) }
-    var diaMesSelecionado by remember { mutableIntStateOf(hoje.get(Calendar.DAY_OF_MONTH)) }
+    val hoje = remember(hojeIso) { Calendar.getInstance() }
+    val partesIniciais = remember(dataSelecionadaIso) {
+        val p = dataSelecionadaIso.split("-")
+        if (p.size == 3) {
+            Triple(
+                p[0].toIntOrNull() ?: hoje.get(Calendar.YEAR),
+                (p[1].toIntOrNull() ?: (hoje.get(Calendar.MONTH) + 1)) - 1,
+                p[2].toIntOrNull() ?: hoje.get(Calendar.DAY_OF_MONTH)
+            )
+        } else {
+            Triple(hoje.get(Calendar.YEAR), hoje.get(Calendar.MONTH), hoje.get(Calendar.DAY_OF_MONTH))
+        }
+    }
+    var anoExibido by remember(partesIniciais.first) { mutableIntStateOf(partesIniciais.first) }
+    var mesExibido by remember(partesIniciais.second) { mutableIntStateOf(partesIniciais.second) }
 
-    val diasComTarefa = remember(tarefas) {
-        tarefas.map { it.diaDaSemana }.toSet()
+    val datasComTarefa = remember(tarefas) {
+        tarefas.map { it.dataIso }.filter { it.isNotBlank() }.toSet()
     }
 
-    val tarefasDoDia = remember(tarefas, diaSelecionado) {
+    val tarefasDoDia = remember(tarefas, dataSelecionadaIso) {
         tarefas
-            .filter { it.diaDaSemana == diaSelecionado }
+            .filter { it.dataIso == dataSelecionadaIso }
             .sortedWith(
                 compareBy<Tarefa> { it.tipo == TipoAtividade.SIMPLES }
                     .thenBy { it.hora }
                     .thenBy { it.minuto }
             )
+    }
+
+    val tituloDataSelecionada = remember(dataSelecionadaIso) {
+        formatarDataIsoBrCompleta(dataSelecionadaIso)
     }
 
     LazyColumn(
@@ -1907,11 +2748,9 @@ private fun TelaAgendaCalendario(
             CalendarioMensalCard(
                 ano = anoExibido,
                 mes = mesExibido,
-                diaMesSelecionado = diaMesSelecionado,
-                hojeAno = hoje.get(Calendar.YEAR),
-                hojeMes = hoje.get(Calendar.MONTH),
-                hojeDia = hoje.get(Calendar.DAY_OF_MONTH),
-                diasDaSemanaComTarefa = diasComTarefa,
+                dataSelecionadaIso = dataSelecionadaIso,
+                hojeIso = hojeIso,
+                datasComTarefa = datasComTarefa,
                 onMesAnterior = {
                     if (mesExibido == 0) {
                         mesExibido = 11
@@ -1919,7 +2758,7 @@ private fun TelaAgendaCalendario(
                     } else {
                         mesExibido -= 1
                     }
-                    diaMesSelecionado = 1
+                    onSelecionarDataIso(formatarDataIso(anoExibido, mesExibido, 1))
                 },
                 onProximoMes = {
                     if (mesExibido == 11) {
@@ -1928,22 +2767,58 @@ private fun TelaAgendaCalendario(
                     } else {
                         mesExibido += 1
                     }
-                    diaMesSelecionado = 1
+                    onSelecionarDataIso(formatarDataIso(anoExibido, mesExibido, 1))
                 },
-                onSelecionarData = { diaDoMes, diaSemana ->
-                    diaMesSelecionado = diaDoMes
-                    onSelecionarDia(diaSemana)
+                onSelecionarData = { novaIso ->
+                    onSelecionarDataIso(novaIso)
                 }
             )
         }
 
+        if (mensagemAgenda != null) {
+            item {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onLimparMensagem() },
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer
+                    )
+                ) {
+                    Text(
+                        text = mensagemAgenda,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
+            }
+        }
+
         item {
-            Text(
-                text = "Atividades de ${diaSelecionado.nomeCompleto}",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(top = 4.dp)
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Atividades • $tituloDataSelecionada",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f)
+                )
+                if (tarefasDoDia.isNotEmpty()) {
+                    TextButton(onClick = onAbrirCopiarDia) {
+                        Text(
+                            text = "Copiar dia",
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
         }
 
         if (tarefasDoDia.isEmpty()) {
@@ -1961,12 +2836,13 @@ private fun TelaAgendaCalendario(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
-                            text = "Nenhuma atividade para ${diaSelecionado.nomeCompleto}",
-                            style = MaterialTheme.typography.bodyLarge
+                            text = "Nenhuma atividade neste dia",
+                            style = MaterialTheme.typography.bodyLarge,
+                            textAlign = TextAlign.Center
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "Toque no botão + para adicionar uma atividade neste dia.",
+                            text = "Toque no botão + para adicionar uma atividade em $tituloDataSelecionada.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
@@ -1982,7 +2858,7 @@ private fun TelaAgendaCalendario(
                     onIniciarFoco = { onIniciarFoco(tarefa) },
                     onAlternarConcluida = { marcada -> onAlternarConcluida(tarefa, marcada) },
                     onEditar = { onEditar(tarefa) },
-                    onExcluir = { onExcluir(tarefa) }
+                    onCopiar = { onCopiarTarefa(tarefa) }
                 )
             }
         }
@@ -1993,14 +2869,12 @@ private fun TelaAgendaCalendario(
 private fun CalendarioMensalCard(
     ano: Int,
     mes: Int,
-    diaMesSelecionado: Int,
-    hojeAno: Int,
-    hojeMes: Int,
-    hojeDia: Int,
-    diasDaSemanaComTarefa: Set<DiaDaSemana>,
+    dataSelecionadaIso: String,
+    hojeIso: String,
+    datasComTarefa: Set<String>,
     onMesAnterior: () -> Unit,
     onProximoMes: () -> Unit,
-    onSelecionarData: (Int, DiaDaSemana) -> Unit
+    onSelecionarData: (String) -> Unit
 ) {
     val primeiroDiaCal = remember(ano, mes) {
         Calendar.getInstance().apply {
@@ -2054,10 +2928,10 @@ private fun CalendarioMensalCard(
                         val indice = linha * 7 + coluna
                         val diaDoMes = indice - offsetInicio + 1
                         if (diaDoMes in 1..totalDiasMes) {
-                            val diaSemana = DiaDaSemana.fromCalendarDayOfWeek(coluna + 1)
-                            val ehSelecionado = diaDoMes == diaMesSelecionado
-                            val ehHoje = ano == hojeAno && mes == hojeMes && diaDoMes == hojeDia
-                            val temTarefa = diaSemana in diasDaSemanaComTarefa
+                            val celulaIso = formatarDataIso(ano, mes, diaDoMes)
+                            val ehSelecionado = celulaIso == dataSelecionadaIso
+                            val ehHoje = celulaIso == hojeIso
+                            val temTarefa = celulaIso in datasComTarefa
 
                             Box(
                                 modifier = Modifier
@@ -2072,7 +2946,7 @@ private fun CalendarioMensalCard(
                                             else -> MaterialTheme.colorScheme.surfaceContainerLow
                                         }
                                     )
-                                    .clickable { onSelecionarData(diaDoMes, diaSemana) },
+                                    .clickable { onSelecionarData(celulaIso) },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -2116,7 +2990,7 @@ private fun TarefaCard(
     onIniciarFoco: () -> Unit,
     onAlternarConcluida: (Boolean) -> Unit,
     onEditar: () -> Unit,
-    onExcluir: () -> Unit
+    onCopiar: () -> Unit
 ) {
     val ehComposta = tarefa.tipo == TipoAtividade.COMPOSTA
 
@@ -2172,42 +3046,48 @@ private fun TarefaCard(
                 Spacer(Modifier.height(12.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row {
-                        TextButton(onClick = onEditar) {
-                            Text("Editar")
-                        }
-                        TextButton(onClick = onExcluir) {
-                            Text("Excluir", color = MaterialTheme.colorScheme.error)
-                        }
+                    TextButton(
+                        onClick = onEditar,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Text("Editar", maxLines = 1, softWrap = false)
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = onAbrirComposta,
-                            shape = MaterialTheme.shapes.medium
-                        ) {
-                            Text("Abrir itens")
-                        }
-                        Button(
-                            onClick = onIniciarFoco,
-                            shape = MaterialTheme.shapes.medium
-                        ) {
-                            Text("Foco")
-                        }
+                    TextButton(
+                        onClick = onCopiar,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Text("Copiar", maxLines = 1, softWrap = false)
+                    }
+                    Spacer(Modifier.weight(1f))
+                    OutlinedButton(
+                        onClick = onAbrirComposta,
+                        shape = MaterialTheme.shapes.medium,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Text("Itens", maxLines = 1, softWrap = false)
+                    }
+                    Button(
+                        onClick = onIniciarFoco,
+                        shape = MaterialTheme.shapes.medium,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Text("Foco", maxLines = 1, softWrap = false)
                     }
                 }
             } else {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    TextButton(onClick = onEditar) {
-                        Text("Editar")
+                    TextButton(onClick = onCopiar) {
+                        Text("Copiar", maxLines = 1, softWrap = false)
                     }
-                    TextButton(onClick = onExcluir) {
-                        Text("Excluir", color = MaterialTheme.colorScheme.error)
+                    TextButton(onClick = onEditar) {
+                        Text("Editar", maxLines = 1, softWrap = false)
                     }
                 }
             }
@@ -2216,10 +3096,150 @@ private fun TarefaCard(
 }
 
 @Composable
+private fun CopiarAtividadesDialog(
+    tituloDialog: String,
+    dataOrigemIso: String,
+    tarefasParaCopiar: List<Tarefa>,
+    todasTarefas: List<Tarefa>,
+    onDismiss: () -> Unit,
+    onConfirmarDestino: (String) -> Unit
+) {
+    val calInicial = remember(dataOrigemIso) {
+        val partes = dataOrigemIso.split("-")
+        Calendar.getInstance().apply {
+            if (partes.size == 3) {
+                partes[0].toIntOrNull()?.let { set(Calendar.YEAR, it) }
+                partes[1].toIntOrNull()?.let { set(Calendar.MONTH, it - 1) }
+                partes[2].toIntOrNull()?.let { set(Calendar.DAY_OF_MONTH, it) }
+            }
+            add(Calendar.DAY_OF_MONTH, 1)
+        }
+    }
+
+    var anoExibido by remember { mutableIntStateOf(calInicial.get(Calendar.YEAR)) }
+    var mesExibido by remember { mutableIntStateOf(calInicial.get(Calendar.MONTH)) }
+    var dataDestinoIso by remember { mutableStateOf(formatarDataIso(calInicial)) }
+
+    val hojeIso = remember { formatarDataIso(Calendar.getInstance()) }
+    val datasComTarefa = remember(todasTarefas) {
+        todasTarefas.map { it.dataIso }.filter { it.isNotBlank() }.toSet()
+    }
+
+    val mesmoDiaOrigem = dataDestinoIso == dataOrigemIso
+    val conflitosDestino = remember(tarefasParaCopiar, todasTarefas, dataDestinoIso) {
+        val compostasDestino = todasTarefas.filter {
+            it.dataIso == dataDestinoIso && it.tipo == TipoAtividade.COMPOSTA
+        }
+        tarefasParaCopiar.count { origem ->
+            origem.tipo == TipoAtividade.COMPOSTA && compostasDestino.any {
+                intervalosConflitam(
+                    origem.inicioEmMinutos(),
+                    origem.fimEmMinutos(),
+                    it.inicioEmMinutos(),
+                    it.fimEmMinutos()
+                )
+            }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Column {
+                Text(tituloDialog)
+                Text(
+                    text = "Origem: ${formatarDataIsoBrCompleta(dataOrigemIso)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Selecione o dia de destino no calendário:",
+                    style = MaterialTheme.typography.labelMedium
+                )
+                CalendarioMensalCard(
+                    ano = anoExibido,
+                    mes = mesExibido,
+                    dataSelecionadaIso = dataDestinoIso,
+                    hojeIso = hojeIso,
+                    datasComTarefa = datasComTarefa,
+                    onMesAnterior = {
+                        if (mesExibido == 0) {
+                            mesExibido = 11
+                            anoExibido -= 1
+                        } else {
+                            mesExibido -= 1
+                        }
+                        dataDestinoIso = formatarDataIso(anoExibido, mesExibido, 1)
+                    },
+                    onProximoMes = {
+                        if (mesExibido == 11) {
+                            mesExibido = 0
+                            anoExibido += 1
+                        } else {
+                            mesExibido += 1
+                        }
+                        dataDestinoIso = formatarDataIso(anoExibido, mesExibido, 1)
+                    },
+                    onSelecionarData = { novaIso ->
+                        dataDestinoIso = novaIso
+                    }
+                )
+                Text(
+                    text = "Destino: ${formatarDataIsoBrCompleta(dataDestinoIso)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                if (mesmoDiaOrigem) {
+                    Text(
+                        text = "Escolha um dia diferente do dia de origem.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                } else if (conflitosDestino > 0) {
+                    Text(
+                        text = if (tarefasParaCopiar.size == 1) {
+                            "Já existe um evento conflitante neste horário no dia escolhido."
+                        } else {
+                            "$conflitosDestino evento(s) conflita(m) com horários já ocupados neste dia e será(ão) ignorado(s)."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = !mesmoDiaOrigem && conflitosDestino < tarefasParaCopiar.size,
+                shape = MaterialTheme.shapes.medium,
+                onClick = { onConfirmarDestino(dataDestinoIso) }
+            ) {
+                Text("Copiar", maxLines = 1, softWrap = false)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancelar", maxLines = 1, softWrap = false)
+            }
+        }
+    )
+}
+
+@Composable
 private fun EditarTarefaDialog(
     tarefa: Tarefa,
     outrasCompostasNoDia: List<Tarefa>,
     onDismiss: () -> Unit,
+    onExcluir: () -> Unit,
+    onCopiar: () -> Unit,
     onConfirm: (
         titulo: String,
         horaInicio: Int,
@@ -2236,6 +3256,7 @@ private fun EditarTarefaDialog(
     var horaFimTexto by remember(tarefa.id) { mutableStateOf(tarefa.horaFim.toString().padStart(2, '0')) }
     var minFimTexto by remember(tarefa.id) { mutableStateOf(tarefa.minutoFim.toString().padStart(2, '0')) }
     var lembreteAtivo by remember(tarefa.id) { mutableStateOf(tarefa.lembreteAtivo) }
+    var confirmarExclusao by remember(tarefa.id) { mutableStateOf(false) }
 
     val horaInicio = horaInicioTexto.toIntOrNull()?.takeIf { it in 0..23 }
     val minInicio = minInicioTexto.toIntOrNull()?.takeIf { it in 0..59 }
@@ -2268,14 +3289,17 @@ private fun EditarTarefaDialog(
             Column {
                 Text("Editar atividade")
                 Text(
-                    text = tarefa.diaDaSemana.nomeCompleto,
+                    text = tarefa.dataCompletaFormatada(),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 OutlinedTextField(
                     value = titulo,
                     onValueChange = { titulo = it },
@@ -2338,8 +3362,65 @@ private fun EditarTarefaDialog(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Lembrete no horário", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            text = "Lembrete no horário",
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(Modifier.width(8.dp))
                         Switch(checked = lembreteAtivo, onCheckedChange = { lembreteAtivo = it })
+                    }
+                }
+
+                HorizontalDivider()
+
+                OutlinedButton(
+                    onClick = onCopiar,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Copiar para outro dia", maxLines = 1, softWrap = false)
+                }
+
+                if (!confirmarExclusao) {
+                    OutlinedButton(
+                        onClick = { confirmarExclusao = true },
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Excluir atividade",
+                            color = MaterialTheme.colorScheme.error,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Tem certeza que deseja excluir esta atividade?",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = { confirmarExclusao = false },
+                                shape = MaterialTheme.shapes.medium,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Manter", maxLines = 1, softWrap = false)
+                            }
+                            Button(
+                                onClick = onExcluir,
+                                shape = MaterialTheme.shapes.medium,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Confirmar", maxLines = 1, softWrap = false)
+                            }
+                        }
                     }
                 }
             }
@@ -2347,6 +3428,7 @@ private fun EditarTarefaDialog(
         confirmButton = {
             Button(
                 enabled = podeSalvar,
+                shape = MaterialTheme.shapes.medium,
                 onClick = {
                     onConfirm(
                         titulo,
@@ -2358,12 +3440,12 @@ private fun EditarTarefaDialog(
                     )
                 }
             ) {
-                Text("Salvar")
+                Text("Salvar", maxLines = 1, softWrap = false)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancelar")
+                Text("Cancelar", maxLines = 1, softWrap = false)
             }
         }
     )
@@ -2372,6 +3454,7 @@ private fun EditarTarefaDialog(
 @Composable
 private fun NovaTarefaDialog(
     diaInicial: DiaDaSemana,
+    dataIso: String,
     compostasExistentesNoDia: List<Tarefa>,
     onDismiss: () -> Unit,
     onConfirm: (
@@ -2424,14 +3507,17 @@ private fun NovaTarefaDialog(
             Column {
                 Text("Nova atividade")
                 Text(
-                    text = diaInicial.nomeCompleto,
+                    text = formatarDataIsoBrCompleta(dataIso),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 OutlinedTextField(
                     value = titulo,
                     onValueChange = { titulo = it },
@@ -2440,15 +3526,20 @@ private fun NovaTarefaDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     TipoAtividade.entries.forEach { tipo ->
                         FilterChip(
                             selected = tipo == tipoSelecionado,
                             onClick = { tipoSelecionado = tipo },
+                            modifier = Modifier.weight(1f),
                             label = {
                                 Text(
-                                    if (tipo == TipoAtividade.SIMPLES) "Simples"
-                                    else "Composta (Evento)"
+                                    text = if (tipo == TipoAtividade.SIMPLES) "Simples" else "Evento",
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         )
@@ -2509,7 +3600,11 @@ private fun NovaTarefaDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("Avisar no horário de início")
+                        Text(
+                            text = "Avisar no início",
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(Modifier.width(8.dp))
                         Switch(
                             checked = lembreteAtivo,
                             onCheckedChange = { lembreteAtivo = it }
@@ -2541,12 +3636,12 @@ private fun NovaTarefaDialog(
                     )
                 }
             ) {
-                Text("Salvar")
+                Text("Salvar", maxLines = 1, softWrap = false)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancelar")
+                Text("Cancelar", maxLines = 1, softWrap = false)
             }
         }
     )

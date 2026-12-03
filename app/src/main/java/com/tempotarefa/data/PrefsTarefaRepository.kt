@@ -11,6 +11,7 @@ import com.tempotarefa.domain.TemaCustomizado
 import com.tempotarefa.domain.TipoAtividade
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Calendar
 import java.util.UUID
 
 class PrefsTarefaRepository(context: Context) : TarefaRepository {
@@ -19,12 +20,26 @@ class PrefsTarefaRepository(context: Context) : TarefaRepository {
     override fun listarTodas(): List<Tarefa> {
         val raw = prefs.getString(KEY_TAREFAS, null) ?: return emptyList()
         return runCatching {
+            val registrosSalvos = listarRegistrosTempo()
             val array = JSONArray(raw)
-            buildList {
+            var precisouMigrarData = false
+            val lista = buildList {
                 for (i in 0 until array.length()) {
                     val obj = array.getJSONObject(i)
+                    val idTarefa = obj.getString("id")
                     val diaNome = obj.optString("diaDaSemana", DiaDaSemana.SEGUNDA.name)
                     val dia = DiaDaSemana.entries.firstOrNull { it.name == diaNome } ?: DiaDaSemana.SEGUNDA
+                    val dataNoJson = obj.optString("dataIso", "")
+                    val dataIsoSalva = if (dataNoJson.isNotBlank()) {
+                        dataNoJson
+                    } else {
+                        precisouMigrarData = true
+                        registrosSalvos
+                            .filter { it.tarefaId == idTarefa && it.dataIso.isNotBlank() }
+                            .maxByOrNull { it.dataIso }
+                            ?.dataIso
+                            ?: dataIsoMaisRecenteParaDia(dia)
+                    }
                     val horaInicio = obj.optInt("hora", 0)
                     val minutoInicio = obj.optInt("minuto", 0)
                     val tipoNome = obj.optString("tipo", TipoAtividade.SIMPLES.name)
@@ -56,9 +71,10 @@ class PrefsTarefaRepository(context: Context) : TarefaRepository {
 
                     add(
                         Tarefa(
-                            id = obj.getString("id"),
+                            id = idTarefa,
                             titulo = obj.getString("titulo"),
                             diaDaSemana = dia,
+                            dataIso = dataIsoSalva,
                             hora = horaInicio,
                             minuto = minutoInicio,
                             horaFim = obj.optInt("horaFim", (horaInicio + 1).coerceAtMost(23)),
@@ -72,6 +88,10 @@ class PrefsTarefaRepository(context: Context) : TarefaRepository {
                     )
                 }
             }
+            if (precisouMigrarData) {
+                salvarTodas(lista)
+            }
+            lista
         }.getOrDefault(emptyList())
     }
 
@@ -99,6 +119,7 @@ class PrefsTarefaRepository(context: Context) : TarefaRepository {
                 put("id", t.id)
                 put("titulo", t.titulo)
                 put("diaDaSemana", t.diaDaSemana.name)
+                put("dataIso", t.dataIso)
                 put("hora", t.hora)
                 put("minuto", t.minuto)
                 put("horaFim", t.horaFim)
@@ -152,12 +173,20 @@ class PrefsTarefaRepository(context: Context) : TarefaRepository {
                 for (i in 0 until array.length()) {
                     val obj = array.getJSONObject(i)
                     val subId = obj.optString("subAtividadeId", "").ifBlank { null }
+                    val inicioMin = if (obj.has("inicioMinutoDia") && !obj.isNull("inicioMinutoDia")) {
+                        obj.optInt("inicioMinutoDia", -1).takeIf { it in 0..1439 }
+                    } else null
+                    val fimMin = if (obj.has("fimMinutoDia") && !obj.isNull("fimMinutoDia")) {
+                        obj.optInt("fimMinutoDia", -1).takeIf { it in 1..1440 }
+                    } else null
                     add(
                         RegistroTempoDia(
                             dataIso = obj.getString("dataIso"),
                             tarefaId = obj.getString("tarefaId"),
                             subAtividadeId = subId,
-                            segundos = obj.optLong("segundos", 0L)
+                            segundos = obj.optLong("segundos", 0L),
+                            inicioMinutoDia = inicioMin,
+                            fimMinutoDia = fimMin
                         )
                     )
                 }
@@ -174,6 +203,8 @@ class PrefsTarefaRepository(context: Context) : TarefaRepository {
                     put("tarefaId", r.tarefaId)
                     put("subAtividadeId", r.subAtividadeId ?: "")
                     put("segundos", r.segundos)
+                    if (r.inicioMinutoDia != null) put("inicioMinutoDia", r.inicioMinutoDia)
+                    if (r.fimMinutoDia != null) put("fimMinutoDia", r.fimMinutoDia)
                 }
             )
         }
@@ -255,6 +286,17 @@ class PrefsTarefaRepository(context: Context) : TarefaRepository {
             importado = true
         )
     }.getOrNull()
+
+    private fun dataIsoMaisRecenteParaDia(diaAlvo: DiaDaSemana): String {
+        val cal = Calendar.getInstance()
+        val diaHoje = cal.get(Calendar.DAY_OF_WEEK)
+        val diasAtras = (diaHoje - diaAlvo.calendarDayOfWeek + 7) % 7
+        cal.add(Calendar.DAY_OF_YEAR, -diasAtras)
+        val ano = cal.get(Calendar.YEAR)
+        val mes = (cal.get(Calendar.MONTH) + 1).toString().padStart(2, '0')
+        val dia = cal.get(Calendar.DAY_OF_MONTH).toString().padStart(2, '0')
+        return "$ano-$mes-$dia"
+    }
 
     companion object {
         private const val KEY_TAREFAS = "tarefas_json"

@@ -19,18 +19,42 @@ class AndroidAgendadorLembrete(private val context: Context) : AgendadorLembrete
         }
 
         val agora = Calendar.getInstance()
-        val diaAtual = agora.get(Calendar.DAY_OF_WEEK)
-        val diaAlvo = tarefa.diaDaSemana.calendarDayOfWeek
-        val diffDias = (diaAlvo - diaAtual + 7) % 7
-
-        val disparo = Calendar.getInstance().apply {
-            add(Calendar.DAY_OF_YEAR, diffDias)
-            set(Calendar.HOUR_OF_DAY, tarefa.hora)
-            set(Calendar.MINUTE, tarefa.minuto)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-            if (timeInMillis <= agora.timeInMillis) {
-                add(Calendar.DAY_OF_YEAR, 7)
+        val partesData = tarefa.dataIso.split("-")
+        val disparo = if (partesData.size == 3) {
+            val ano = partesData[0].toIntOrNull()
+            val mes = partesData[1].toIntOrNull()
+            val dia = partesData[2].toIntOrNull()
+            if (ano == null || mes == null || dia == null) {
+                cancelar(tarefa.id)
+                return
+            }
+            Calendar.getInstance().apply {
+                set(Calendar.YEAR, ano)
+                set(Calendar.MONTH, mes - 1)
+                set(Calendar.DAY_OF_MONTH, dia)
+                set(Calendar.HOUR_OF_DAY, tarefa.hora)
+                set(Calendar.MINUTE, tarefa.minuto)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }.also {
+                if (it.timeInMillis <= agora.timeInMillis) {
+                    cancelar(tarefa.id)
+                    return
+                }
+            }
+        } else {
+            val diaAtual = agora.get(Calendar.DAY_OF_WEEK)
+            val diaAlvo = tarefa.diaDaSemana.calendarDayOfWeek
+            val diffDias = (diaAlvo - diaAtual + 7) % 7
+            Calendar.getInstance().apply {
+                add(Calendar.DAY_OF_YEAR, diffDias)
+                set(Calendar.HOUR_OF_DAY, tarefa.hora)
+                set(Calendar.MINUTE, tarefa.minuto)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+                if (timeInMillis <= agora.timeInMillis) {
+                    add(Calendar.DAY_OF_YEAR, 7)
+                }
             }
         }
 
