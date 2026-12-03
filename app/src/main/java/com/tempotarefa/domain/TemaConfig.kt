@@ -16,33 +16,36 @@ data class TemaCustomizado(
 )
 
 object TemasPadrao {
-    val CLARO = TemaCustomizado(
-        id = "padrao_claro",
-        nome = "Padrão Claro",
+    val AZUL_TERRA = TemaCustomizado(
+        id = "azul_terra",
+        nome = "Azul Terra",
         escuro = false,
-        primaryHex = "#6650A4",
-        secondaryHex = "#625B71",
-        backgroundHex = "#FFFBFE",
-        surfaceHex = "#F3EDF7",
-        onBackgroundHex = "#1C1B1F",
-        onSurfaceHex = "#1C1B1F",
+        primaryHex = "#1D6FA5",
+        secondaryHex = "#2E8B8B",
+        backgroundHex = "#F4F9FD",
+        surfaceHex = "#E4F0F9",
+        onBackgroundHex = "#0F1E2E",
+        onSurfaceHex = "#0F1E2E",
         cornerRadiusDp = 12,
         fonteMonoespacada = false
     )
 
-    val ESCURO = TemaCustomizado(
-        id = "padrao_escuro",
-        nome = "Padrão Escuro",
+    val AZUL_COSMICO = TemaCustomizado(
+        id = "azul_cosmico",
+        nome = "Azul Cósmico",
         escuro = true,
-        primaryHex = "#D0BCFF",
-        secondaryHex = "#CCC2DC",
-        backgroundHex = "#141218",
-        surfaceHex = "#211F26",
-        onBackgroundHex = "#E6E0E9",
-        onSurfaceHex = "#E6E0E9",
+        primaryHex = "#60A5FA",
+        secondaryHex = "#818CF8",
+        backgroundHex = "#070B1A",
+        surfaceHex = "#111936",
+        onBackgroundHex = "#E6EEFF",
+        onSurfaceHex = "#DCE7FF",
         cornerRadiusDp = 12,
         fonteMonoespacada = false
     )
+
+    val CLARO = AZUL_TERRA
+    val ESCURO = AZUL_COSMICO
 
     val TERMINAL = TemaCustomizado(
         id = "terminal_linux",
@@ -72,7 +75,7 @@ object TemasPadrao {
         fonteMonoespacada = false
     )
 
-    val TODOS = listOf(CLARO, ESCURO, TERMINAL, ROSA_MORANGO)
+    val TODOS = listOf(AZUL_TERRA, AZUL_COSMICO, TERMINAL, ROSA_MORANGO)
 
     const val MODELO_JSON = """{
   "nome": "Meu Tema",

@@ -20,6 +20,12 @@ enum class TipoAtividade(val label: String) {
     COMPOSTA("Composta")
 }
 
+enum class TipoRepeticao(val label: String) {
+    NENHUMA("Não repetir"),
+    DIARIA("Todos os dias"),
+    DIAS_SEMANA("Dias da semana")
+}
+
 data class SubAtividade(
     val id: String,
     val titulo: String,
@@ -52,8 +58,39 @@ data class Tarefa(
     val lembreteAtivo: Boolean = false,
     val tempoRegistradoSegundos: Long = 0L,
     val concluida: Boolean = false,
-    val subAtividades: List<SubAtividade> = emptyList()
+    val subAtividades: List<SubAtividade> = emptyList(),
+    val tipoRepeticao: TipoRepeticao = TipoRepeticao.NENHUMA,
+    val diasRepeticao: Set<DiaDaSemana> = emptySet(),
+    val datasConcluidas: Set<String> = emptySet(),
+    val datasExcluidas: Set<String> = emptySet(),
+    val repetirAteIso: String? = null
 ) {
+    fun ehRecorrente(): Boolean = tipoRepeticao != TipoRepeticao.NENHUMA
+
+    fun ocorreNaData(alvoDataIso: String, diaSemanaAlvo: DiaDaSemana): Boolean {
+        if (alvoDataIso in datasExcluidas) return false
+        if (!ehRecorrente()) return dataIso == alvoDataIso
+        if (dataIso.isNotBlank() && alvoDataIso < dataIso) return false
+        if (!repetirAteIso.isNullOrBlank() && alvoDataIso > repetirAteIso) return false
+        return when (tipoRepeticao) {
+            TipoRepeticao.NENHUMA -> dataIso == alvoDataIso
+            TipoRepeticao.DIARIA -> true
+            TipoRepeticao.DIAS_SEMANA -> diaSemanaAlvo in diasRepeticao
+        }
+    }
+
+    fun estaConcluidaNaData(alvoDataIso: String): Boolean =
+        if (ehRecorrente()) alvoDataIso in datasConcluidas else concluida
+
+    fun descricaoRepeticao(): String = when (tipoRepeticao) {
+        TipoRepeticao.NENHUMA -> ""
+        TipoRepeticao.DIARIA -> "Todos os dias"
+        TipoRepeticao.DIAS_SEMANA -> {
+            val ordenados = DiaDaSemana.entries.filter { it in diasRepeticao }
+            if (ordenados.size == 7) "Todos os dias"
+            else ordenados.joinToString(", ") { it.sigla }
+        }
+    }
     fun inicioEmMinutos(): Int = hora * 60 + minuto
     fun fimEmMinutos(): Int = horaFim * 60 + minutoFim
 
@@ -102,12 +139,19 @@ data class EstadoCronometro(
     val subAtividadeId: String? = null,
     val rodando: Boolean = false,
     val segundosAcumulados: Long = 0L,
-    val inicioRodandoMs: Long = 0L
+    val inicioRodandoMs: Long = 0L,
+    val modoTemporizador: Boolean = false,
+    val duracaoTemporizadorSegundos: Long = 1800L
 ) {
     fun segundosTotais(agoraMs: Long = System.currentTimeMillis()): Long {
         if (!rodando || inicioRodandoMs <= 0L) return segundosAcumulados
         val decorridos = ((agoraMs - inicioRodandoMs) / 1000L).coerceAtLeast(0L)
         return segundosAcumulados + decorridos
+    }
+
+    fun segundosRestantes(agoraMs: Long = System.currentTimeMillis()): Long {
+        if (!modoTemporizador) return 0L
+        return (duracaoTemporizadorSegundos - segundosTotais(agoraMs)).coerceAtLeast(0L)
     }
 }
 

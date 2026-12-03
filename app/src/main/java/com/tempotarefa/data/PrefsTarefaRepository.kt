@@ -9,6 +9,7 @@ import com.tempotarefa.domain.Tarefa
 import com.tempotarefa.domain.TarefaRepository
 import com.tempotarefa.domain.TemaCustomizado
 import com.tempotarefa.domain.TipoAtividade
+import com.tempotarefa.domain.TipoRepeticao
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Calendar
@@ -69,6 +70,42 @@ class PrefsTarefaRepository(context: Context) : TarefaRepository {
                         }
                     }
 
+                    val tipoRepeticaoNome = obj.optString("tipoRepeticao", TipoRepeticao.NENHUMA.name)
+                    val tipoRepeticao = TipoRepeticao.entries.firstOrNull { it.name == tipoRepeticaoNome }
+                        ?: TipoRepeticao.NENHUMA
+
+                    val diasRepJson = obj.optJSONArray("diasRepeticao")
+                    val diasRep = buildSet {
+                        if (diasRepJson != null) {
+                            for (k in 0 until diasRepJson.length()) {
+                                val nome = diasRepJson.optString(k, "")
+                                DiaDaSemana.entries.firstOrNull { it.name == nome }?.let { add(it) }
+                            }
+                        }
+                    }
+
+                    val datasConcJson = obj.optJSONArray("datasConcluidas")
+                    val datasConc = buildSet {
+                        if (datasConcJson != null) {
+                            for (k in 0 until datasConcJson.length()) {
+                                val d = datasConcJson.optString(k, "")
+                                if (d.isNotBlank()) add(d)
+                            }
+                        }
+                    }
+
+                    val datasExclJson = obj.optJSONArray("datasExcluidas")
+                    val datasExcl = buildSet {
+                        if (datasExclJson != null) {
+                            for (k in 0 until datasExclJson.length()) {
+                                val d = datasExclJson.optString(k, "")
+                                if (d.isNotBlank()) add(d)
+                            }
+                        }
+                    }
+
+                    val repetirAte = obj.optString("repetirAteIso", "").ifBlank { null }
+
                     add(
                         Tarefa(
                             id = idTarefa,
@@ -83,7 +120,12 @@ class PrefsTarefaRepository(context: Context) : TarefaRepository {
                             lembreteAtivo = obj.optBoolean("lembreteAtivo", false),
                             tempoRegistradoSegundos = obj.optLong("tempoRegistradoSegundos", 0L),
                             concluida = obj.optBoolean("concluida", false),
-                            subAtividades = subs
+                            subAtividades = subs,
+                            tipoRepeticao = tipoRepeticao,
+                            diasRepeticao = diasRep,
+                            datasConcluidas = datasConc,
+                            datasExcluidas = datasExcl,
+                            repetirAteIso = repetirAte
                         )
                     )
                 }
@@ -115,6 +157,16 @@ class PrefsTarefaRepository(context: Context) : TarefaRepository {
                 )
             }
 
+            val diasRepArray = JSONArray().apply {
+                t.diasRepeticao.forEach { put(it.name) }
+            }
+            val datasConcArray = JSONArray().apply {
+                t.datasConcluidas.forEach { put(it) }
+            }
+            val datasExclArray = JSONArray().apply {
+                t.datasExcluidas.forEach { put(it) }
+            }
+
             val obj = JSONObject().apply {
                 put("id", t.id)
                 put("titulo", t.titulo)
@@ -129,6 +181,11 @@ class PrefsTarefaRepository(context: Context) : TarefaRepository {
                 put("tempoRegistradoSegundos", t.tempoRegistradoSegundos)
                 put("concluida", t.concluida)
                 put("subAtividades", subsArray)
+                put("tipoRepeticao", t.tipoRepeticao.name)
+                put("diasRepeticao", diasRepArray)
+                put("datasConcluidas", datasConcArray)
+                put("datasExcluidas", datasExclArray)
+                put("repetirAteIso", t.repetirAteIso ?: "")
             }
             array.put(obj)
         }
@@ -141,11 +198,13 @@ class PrefsTarefaRepository(context: Context) : TarefaRepository {
             val obj = JSONObject(raw)
             val subId = obj.optString("subAtividadeId", "").ifBlank { null }
             EstadoCronometro(
-                tarefaId = obj.getString("tarefaId"),
+                tarefaId = obj.optString("tarefaId", ""),
                 subAtividadeId = subId,
                 rodando = obj.optBoolean("rodando", false),
                 segundosAcumulados = obj.optLong("segundosAcumulados", 0L),
-                inicioRodandoMs = obj.optLong("inicioRodandoMs", 0L)
+                inicioRodandoMs = obj.optLong("inicioRodandoMs", 0L),
+                modoTemporizador = obj.optBoolean("modoTemporizador", false),
+                duracaoTemporizadorSegundos = obj.optLong("duracaoTemporizadorSegundos", 1800L)
             )
         }.getOrNull()
     }
@@ -161,6 +220,8 @@ class PrefsTarefaRepository(context: Context) : TarefaRepository {
             put("rodando", estado.rodando)
             put("segundosAcumulados", estado.segundosAcumulados)
             put("inicioRodandoMs", estado.inicioRodandoMs)
+            put("modoTemporizador", estado.modoTemporizador)
+            put("duracaoTemporizadorSegundos", estado.duracaoTemporizadorSegundos)
         }
         prefs.edit().putString(KEY_ESTADO_CRONOMETRO, obj.toString()).apply()
     }

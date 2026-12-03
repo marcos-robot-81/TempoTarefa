@@ -1,44 +1,86 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
 
+    <!-- Órbita espacial inclinada passando atrás do cronômetro -->
+    <path
+        android:pathData="M23,67 C20,56 36,42 57,38 C76,34 89,40 86,50"
+        android:fillColor="#00000000"
+        android:strokeColor="#80818CF8"
+        android:strokeWidth="2.8"
+        android:strokeLineCap="round" />
+
     <!-- Botão superior do cronômetro -->
     <path
-        android:pathData="M46,24 L62,24"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="5"
+        android:pathData="M47,25 L61,25"
+        android:strokeColor="#FFE6EEFF"
+        android:strokeWidth="4.4"
         android:strokeLineCap="round" />
 
     <!-- Haste do botão superior -->
     <path
-        android:pathData="M54,24 L54,32"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="5"
+        android:pathData="M54,25 L54,32"
+        android:strokeColor="#FFE6EEFF"
+        android:strokeWidth="4.4"
         android:strokeLineCap="round" />
 
-    <!-- Botão lateral superior direito do cronômetro -->
+    <!-- Botão lateral superior direito -->
     <path
-        android:pathData="M72,34 L77,29"
-        android:strokeColor="#FF38BDF8"
-        android:strokeWidth="5"
+        android:pathData="M71,35 L76,30"
+        android:strokeColor="#FF60A5FA"
+        android:strokeWidth="4.4"
         android:strokeLineCap="round" />
+
+    <!-- Esfera interna do cronômetro-planeta -->
+    <path android:pathData="M54,34 A24,24 0 1,0 54,82 A24,24 0 1,0 54,34 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="36"
+                android:startY="38"
+                android:endX="74"
+                android:endY="78"
+                android:type="linear">
+                <item android:offset="0" android:color="#FF1E3A8A" />
+                <item android:offset="1" android:color="#FF0B132B" />
+            </gradient>
+        </aapt:attr>
+    </path>
 
     <!-- Anel principal do cronômetro -->
     <path
-        android:pathData="M54,32 A26,26 0 1,0 54,84 A26,26 0 1,0 54,32 Z"
+        android:pathData="M54,34 A24,24 0 1,0 54,82 A24,24 0 1,0 54,34 Z"
         android:fillColor="#00000000"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="5.5" />
+        android:strokeColor="#FFE6EEFF"
+        android:strokeWidth="4.8" />
 
-    <!-- Check / Ponteiros de foco dentro do cronômetro -->
+    <!-- Check de tarefa cumprida em brilho azul celeste -->
     <path
-        android:pathData="M43,58 L51,66 L66,49"
+        android:pathData="M44,58 L51,65 L65,50"
         android:fillColor="#00000000"
-        android:strokeColor="#FF38BDF8"
-        android:strokeWidth="5.5"
+        android:strokeColor="#FF60A5FA"
+        android:strokeWidth="5.2"
         android:strokeLineCap="round"
         android:strokeLineJoin="round" />
+
+    <!-- Parte frontal da órbita espacial cruzando o planeta -->
+    <path
+        android:pathData="M86,50 C83,61 66,73 45,76 C31,78 24,74 23,67"
+        android:fillColor="#00000000"
+        android:strokeColor="#FF60A5FA"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round" />
+
+    <!-- Pequena lua / satélite na órbita -->
+    <path
+        android:pathData="M81,55 A3.2,3.2 0 1,0 81,61.4 A3.2,3.2 0 1,0 81,55 Z"
+        android:fillColor="#FFE6EEFF" />
+
+    <!-- Estrelinha de 4 pontas no canto superior esquerdo -->
+    <path
+        android:pathData="M31,34 L32.2,37.8 L36,39 L32.2,40.2 L31,44 L29.8,40.2 L26,39 L29.8,37.8 Z"
+        android:fillColor="#FF60A5FA" />
 </vector>

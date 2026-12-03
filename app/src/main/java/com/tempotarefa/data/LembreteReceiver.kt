@@ -51,7 +51,7 @@ class LembreteReceiver : BroadcastReceiver() {
 
         val repository = PrefsTarefaRepository(context.applicationContext)
         val tarefa = repository.listarTodas().firstOrNull { it.id == tarefaId }
-        if (tarefa != null && tarefa.lembreteAtivo && tarefa.dataIso.isBlank()) {
+        if (tarefa != null && tarefa.lembreteAtivo && (tarefa.ehRecorrente() || tarefa.dataIso.isBlank())) {
             AndroidAgendadorLembrete(context.applicationContext).agendar(tarefa)
         }
     }

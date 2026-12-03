@@ -44,15 +44,19 @@ class MainActivity : ComponentActivity() {
             val todosTemas = remember(temasImportados) { TemasPadrao.TODOS + temasImportados }
 
             var temaSelecionadoId by remember {
-                mutableStateOf(
-                    repository.lerTemaSelecionadoId()
-                        ?: if (temaSistemaEscuro) TemasPadrao.ESCURO.id else TemasPadrao.CLARO.id
-                )
+                val salvo = repository.lerTemaSelecionadoId()
+                val inicial = when (salvo) {
+                    "padrao_claro" -> TemasPadrao.AZUL_TERRA.id
+                    "padrao_escuro" -> TemasPadrao.AZUL_COSMICO.id
+                    null -> if (temaSistemaEscuro) TemasPadrao.AZUL_COSMICO.id else TemasPadrao.AZUL_TERRA.id
+                    else -> salvo
+                }
+                mutableStateOf(inicial)
             }
             var mensagemImportacao by remember { mutableStateOf<String?>(null) }
 
             val temaAtual = todosTemas.firstOrNull { it.id == temaSelecionadoId }
-                ?: TemasPadrao.CLARO
+                ?: if (temaSistemaEscuro) TemasPadrao.AZUL_COSMICO else TemasPadrao.AZUL_TERRA
 
             val seletorArquivoTema = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.OpenDocument()
