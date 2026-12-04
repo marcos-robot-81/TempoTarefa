@@ -3,69 +3,141 @@
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Política de Privacidade - TempoTarefa</title>
+    <title>Política de Privacidade — TempoTarefa</title>
     <style>
         body {
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-            max-width: 780px;
+            font-family: "Segoe UI", Roboto, -apple-system, BlinkMacSystemFont, sans-serif;
+            max-width: 820px;
             margin: 0 auto;
-            padding: 32px 20px;
-            line-height: 1.65;
+            padding: 36px 20px;
+            line-height: 1.7;
             color: #0F1E2E;
             background: #F4F9FD;
+            text-align: justify;
         }
-        h1, h2 { color: #1D6FA5; }
         .card {
             background: #FFFFFF;
             border-radius: 12px;
-            padding: 24px;
-            box-shadow: 0 2px 10px rgba(15, 30, 46, 0.06);
+            padding: 32px;
+            box-shadow: 0 2px 12px rgba(15, 30, 46, 0.07);
         }
-        .muted { color: #4A6075; font-size: 0.92rem; }
+        h1 { color: #1D6FA5; text-align: left; margin-top: 0; font-size: 1.75rem; }
+        h2 { color: #1D6FA5; text-align: left; margin-top: 28px; font-size: 1.2rem; border-bottom: 1px solid #E4F0F9; padding-bottom: 6px; }
+        .meta { color: #4A6075; font-size: 0.92rem; text-align: left; margin-bottom: 20px; }
+        .lang-switch { text-align: right; margin-bottom: 12px; font-size: 0.9rem; }
+        a { color: #1D6FA5; }
+        ul { padding-left: 22px; }
+        li { margin-bottom: 6px; }
     </style>
 </head>
 <body>
     <div class="card">
-        <h1>Política de Privacidade — TempoTarefa</h1>
-        <p class="muted">Última atualização: Dezembro de 2026</p>
-
-        <h2>1. Armazenamento local de dados</h2>
-        <p>
-            O aplicativo <strong>TempoTarefa</strong> armazena todas as suas tarefas, eventos,
-            sub-atividades, registros de tempo e temas personalizados <strong>exclusivamente
-            no seu próprio dispositivo</strong> (via armazenamento local do Android). Não exigimos
-            criação de conta e não enviamos seus dados de tarefas para nenhum servidor externo.
+        <div class="lang-switch"><a href="privacy.html">Read in English</a></div>
+        <h1>POLÍTICA DE PRIVACIDADE — TEMPOTAREFA</h1>
+        <p class="meta">
+            <strong>Aplicativo:</strong> TempoTarefa (<code>com.vayziru.tempotarefa</code>)<br />
+            <strong>Controlador / Desenvolvedor:</strong> Marcos (Vayziru)<br />
+            <strong>E-mail de contato e Encarregado (DPO):</strong> <a href="mailto:vayziru@gmail.com">vayziru@gmail.com</a><br />
+            <strong>Data de vigência / Última atualização:</strong> 03 de dezembro de 2026
         </p>
 
-        <h2>2. Permissões utilizadas</h2>
+        <h2>1. INTRODUÇÃO E ÂMBITO DE APLICAÇÃO</h2>
+        <p>
+            Esta Política de Privacidade descreve como o aplicativo móvel <strong>TempoTarefa</strong>
+            trata informações relacionadas ao usuário. O documento foi elaborado em conformidade com a
+            <strong>Lei Geral de Proteção de Dados Pessoais do Brasil (LGPD — Lei nº 13.709/2018)</strong>,
+            o <strong>Regulamento Geral sobre a Proteção de Dados da União Europeia (GDPR — Regulamento (UE) 2016/679)</strong>,
+            a <strong>Lei de Privacidade do Consumidor da Califórnia (CCPA/CPRA)</strong> e a
+            <strong>Lei de Proteção à Privacidade Online das Crianças dos Estados Unidos (COPPA)</strong>.
+        </p>
+
+        <h2>2. DADOS ARMAZENADOS LOCALMENTE NO DISPOSITIVO</h2>
+        <p>
+            O TempoTarefa não exige criação de conta, login ou cadastro prévio. Todas as informações criadas
+            pelo usuário — incluindo títulos de tarefas, eventos, sub-atividades, datas, repetições,
+            registros de tempo cronometrado, preferências de idioma e temas personalizados — são
+            armazenadas <strong>exclusivamente de forma local no dispositivo do usuário</strong>
+            (por meio de armazenamento privado do sistema operacional Android). O desenvolvedor não possui
+            acesso a esses dados e não os envia a servidores próprios.
+        </p>
+
+        <h2>3. PUBLICIDADE OPCIONAL E SERVIÇOS DE TERCEIROS (GOOGLE ADMOB)</h2>
+        <p>
+            O TempoTarefa disponibiliza, na seção <em>Configurações → Geral → Apoio gratuito (Anúncio)</em>,
+            a opção estritamente voluntária de assistir a um anúncio premiado fornecido pelo
+            <strong>Google AdMob</strong> (Google LLC). Caso o usuário opte por interagir com esse recurso,
+            o Google AdMob poderá coletar e processar dados técnicos necessários à exibição de anúncios,
+            prevenção de fraudes e medição de desempenho, tais como:
+        </p>
         <ul>
-            <li><strong>Notificações (POST_NOTIFICATIONS):</strong> usadas para avisar sobre lembretes agendados, exibir o cronômetro/temporizador em segundo plano e alertar quando o temporizador chegar a zero.</li>
-            <li><strong>Alarmes exatos (SCHEDULE_EXACT_ALARM) e inicialização (RECEIVE_BOOT_COMPLETED):</strong> usados para garantir que os lembretes definidos por você disparem no horário certo, mesmo após reiniciar o aparelho.</li>
-            <li><strong>Serviço em primeiro plano (FOREGROUND_SERVICE):</strong> usado para manter o cronômetro e o temporizador ativos com precisão enquanto a tela estiver desligada.</li>
-            <li><strong>Internet (INTERNET / ACCESS_NETWORK_STATE):</strong> usada exclusivamente para carregar anúncios voluntários opcionais na seção de Doação.</li>
+            <li>Identificador de publicidade do dispositivo Android (AAID / Advertising ID);</li>
+            <li>Endereço IP e localização aproximada (nível de país/região);</li>
+            <li>Informações técnicas do dispositivo (modelo, versão do sistema operacional, idioma);</li>
+            <li>Dados de interação e diagnóstico relacionados ao anúncio exibido.</li>
+        </ul>
+        <p>
+            O tratamento desses dados pelo Google rege-se pela
+            <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">Política de Privacidade do Google</a>
+            e pela página
+            <a href="https://policies.google.com/technologies/partner-sites" target="_blank" rel="noopener noreferrer">Como o Google usa informações de sites ou apps parceiros</a>.
+            O usuário pode redefinir ou desativar a personalização de anúncios a qualquer momento nas
+            configurações do Android (<em>Configurações → Google → Anúncios</em>).
+        </p>
+
+        <h2>4. PERMISSÕES DO SISTEMA ANDROID UTILIZADAS</h2>
+        <ul>
+            <li><strong>Notificações (<code>POST_NOTIFICATIONS</code>):</strong> exibição de lembretes agendados, notificação do cronômetro/temporizador em andamento e aviso de tempo esgotado;</li>
+            <li><strong>Alarmes exatos (<code>SCHEDULE_EXACT_ALARM</code>) e inicialização (<code>RECEIVE_BOOT_COMPLETED</code>):</strong> disparo pontual dos lembretes configurados pelo usuário, inclusive após reinicialização do aparelho;</li>
+            <li><strong>Serviço em primeiro plano (<code>FOREGROUND_SERVICE</code> / <code>FOREGROUND_SERVICE_SPECIAL_USE</code>):</strong> manutenção da contagem precisa do cronômetro e do temporizador com a tela bloqueada;</li>
+            <li><strong>Acesso à rede (<code>INTERNET</code> e <code>ACCESS_NETWORK_STATE</code>):</strong> utilizado exclusivamente para carregamento dos anúncios opcionais do Google AdMob.</li>
         </ul>
 
-        <h2>3. Anúncios opcionais (Google AdMob)</h2>
+        <h2>5. BASES LEGAIS PARA O TRATAMENTO (LGPD E GDPR)</h2>
+        <ul>
+            <li><strong>Execução do serviço solicitado pelo usuário:</strong> funcionamento das funcionalidades locais de agenda, cronômetro, temporizador e lembretes (art. 7º, V da LGPD; art. 6(1)(b) do GDPR);</li>
+            <li><strong>Consentimento do titular:</strong> exibição de anúncios voluntários opcionais e, quando aplicável no Espaço Econômico Europeu (EEE), Reino Unido e Suíça, personalização de anúncios (art. 7º, I da LGPD; art. 6(1)(a) do GDPR);</li>
+            <li><strong>Legítimo interesse:</strong> prevenção a fraudes publicitárias e estabilidade técnica por provedores terceiros (art. 7º, IX da LGPD; art. 6(1)(f) do GDPR).</li>
+        </ul>
+
+        <h2>6. DIREITOS DOS TITULARES DE DADOS</h2>
         <p>
-            O TempoTarefa oferece na tela de <em>Configurações → Doação</em> a opção voluntária
-            de assistir a um anúncio curto para apoiar o desenvolvimento do aplicativo. Esse
-            recurso utiliza o <strong>Google AdMob</strong>, que pode coletar identificadores de
-            publicidade e dados técnicos do dispositivo conforme a
-            <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">
-                Política de Privacidade do Google
-            </a>.
+            Em conformidade com a <strong>LGPD (Brasil)</strong>, o <strong>GDPR (União Europeia / EEE)</strong>
+            e a <strong>CCPA/CPRA (Califórnia, EUA)</strong>, o usuário tem direito a:
+        </p>
+        <ul>
+            <li>Confirmar a existência de tratamento e acessar seus dados pessoais;</li>
+            <li>Corrigir dados incompletos, inexatos ou desatualizados;</li>
+            <li>Solicitar a eliminação ou portabilidade de seus dados;</li>
+            <li>Revogar o consentimento e opor-se à personalização de anúncios;</li>
+            <li>Não sofrer discriminação pelo exercício de seus direitos de privacidade (CCPA/CPRA). O desenvolvedor não vende dados pessoais de usuários.</li>
+        </ul>
+        <p>
+            Como os dados de produtividade ficam salvos apenas localmente no aparelho, o próprio usuário pode
+            editá-los ou apagá-los integralmente a qualquer momento dentro do aplicativo ou limpando os dados /
+            desinstalando o TempoTarefa nas configurações do Android.
         </p>
 
-        <h2>4. Exclusão dos dados</h2>
+        <h2>7. TRANSFERÊNCIA INTERNACIONAL E RETENÇÃO</h2>
         <p>
-            Como todos os dados do TempoTarefa ficam armazenados apenas no seu aparelho, você
-            pode excluí-los a qualquer momento apagando as atividades dentro do app ou limpando
-            os dados / desinstalando o aplicativo nas configurações do Android.
+            O desenvolvedor não transfere nem retém dados do usuário em servidores próprios. Dados técnicos
+            coletados pelo Google AdMob podem ser processados em servidores localizados nos Estados Unidos ou
+            em outros países onde o Google opera, sob salvaguardas contratuais padrão (Standard Contractual Clauses)
+            e mecanismos de conformidade aplicáveis.
         </p>
 
-        <h2>5. Contato</h2>
+        <h2>8. PRIVACIDADE DE CRIANÇAS E ADOLESCENTES (COPPA E LGPD)</h2>
         <p>
-            Em caso de dúvidas sobre esta Política de Privacidade, entre em contato pelo e-mail:
+            O TempoTarefa não é direcionado especificamente a menores de 13 anos (nos EUA, conforme a COPPA) ou
+            menores de 16 anos sem autorização parental (na UE, conforme o GDPR). Não coletamos intencionalmente
+            informações pessoais de crianças. Caso um responsável acredite que dados foram fornecidos indevidamente,
+            deverá entrar em contato pelo e-mail <a href="mailto:vayziru@gmail.com">vayziru@gmail.com</a>.
+        </p>
+
+        <h2>9. ALTERAÇÕES DESTA POLÍTICA E CONTATO</h2>
+        <p>
+            Esta Política de Privacidade poderá ser atualizada periodicamente para refletir melhorias do aplicativo
+            ou mudanças legislativas. A data da última revisão estará sempre indicada no topo deste documento.
+            Dúvidas, solicitações ou exercício de direitos podem ser enviados para:
             <a href="mailto:vayziru@gmail.com">vayziru@gmail.com</a>.
         </p>
     </div>
