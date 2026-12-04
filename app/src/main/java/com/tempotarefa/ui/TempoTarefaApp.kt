@@ -8,17 +8,21 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -3222,131 +3226,270 @@ private fun TelaAgendaCalendario(
         formatarDataIsoBrCompleta(dataSelecionadaIso, en)
     }
 
-    LazyColumn(
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item {
-            CalendarioMensalCard(
-                ano = anoExibido,
-                mes = mesExibido,
-                dataSelecionadaIso = dataSelecionadaIso,
-                hojeIso = hojeIso,
-                tarefas = tarefas,
-                onMesAnterior = {
-                    if (mesExibido == 0) {
-                        mesExibido = 11
-                        anoExibido -= 1
-                    } else {
-                        mesExibido -= 1
-                    }
-                    onSelecionarDataIso(formatarDataIso(anoExibido, mesExibido, 1))
-                },
-                onProximoMes = {
-                    if (mesExibido == 11) {
-                        mesExibido = 0
-                        anoExibido += 1
-                    } else {
-                        mesExibido += 1
-                    }
-                    onSelecionarDataIso(formatarDataIso(anoExibido, mesExibido, 1))
-                },
-                onSelecionarData = { novaIso ->
-                    onSelecionarDataIso(novaIso)
-                }
-            )
+    val onMesAnterior: () -> Unit = {
+        if (mesExibido == 0) {
+            mesExibido = 11
+            anoExibido -= 1
+        } else {
+            mesExibido -= 1
         }
+        onSelecionarDataIso(formatarDataIso(anoExibido, mesExibido, 1))
+    }
 
-        if (mensagemAgenda != null) {
-            item {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onLimparMensagem() },
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer
-                    )
-                ) {
-                    Text(
-                        text = mensagemAgenda,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.padding(12.dp)
-                    )
-                }
-            }
+    val onProximoMes: () -> Unit = {
+        if (mesExibido == 11) {
+            mesExibido = 0
+            anoExibido += 1
+        } else {
+            mesExibido += 1
         }
+        onSelecionarDataIso(formatarDataIso(anoExibido, mesExibido, 1))
+    }
 
-        item {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val ehLadoALado = maxWidth >= 680.dp && maxWidth > maxHeight
+        val larguraCalendarioLadoALado = (maxWidth * 0.36f).coerceIn(290.dp, 350.dp)
+
+        if (ehLadoALado) {
             Row(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                    .fillMaxSize()
+                    .padding(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
+                verticalAlignment = Alignment.Top
             ) {
-                Text(
-                    text = "${t(en, "Atividades", "Activities")} • $tituloDataSelecionada",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f)
-                )
-                if (tarefasDoDia.isNotEmpty()) {
-                    TextButton(onClick = onAbrirCopiarDia) {
-                        Text(
-                            text = t(en, "Copiar dia", "Copy day"),
-                            maxLines = 1,
-                            softWrap = false
-                        )
+                Column(
+                    modifier = Modifier
+                        .width(larguraCalendarioLadoALado)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    CalendarioMensalCard(
+                        ano = anoExibido,
+                        mes = mesExibido,
+                        dataSelecionadaIso = dataSelecionadaIso,
+                        hojeIso = hojeIso,
+                        tarefas = tarefas,
+                        onMesAnterior = onMesAnterior,
+                        onProximoMes = onProximoMes,
+                        onSelecionarData = { novaIso -> onSelecionarDataIso(novaIso) }
+                    )
+
+                    if (mensagemAgenda != null) {
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onLimparMensagem() },
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.secondaryContainer
+                            )
+                        ) {
+                            Text(
+                                text = mensagemAgenda,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(12.dp)
+                            )
+                        }
                     }
                 }
-            }
-        }
 
-        if (tarefasDoDia.isEmpty()) {
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                    )
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text(
-                            text = t(en, "Nenhuma atividade neste dia", "No activities on this day"),
-                            style = MaterialTheme.typography.bodyLarge,
-                            textAlign = TextAlign.Center
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = t(
-                                en,
-                                "Toque no botão + para adicionar uma atividade em $tituloDataSelecionada.",
-                                "Tap + to add an activity on $tituloDataSelecionada."
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center
-                        )
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "${t(en, "Atividades", "Activities")} • $tituloDataSelecionada",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (tarefasDoDia.isNotEmpty()) {
+                                TextButton(onClick = onAbrirCopiarDia) {
+                                    Text(
+                                        text = t(en, "Copiar dia", "Copy day"),
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (tarefasDoDia.isEmpty()) {
+                        item {
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                                )
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(24.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Text(
+                                        text = t(en, "Nenhuma atividade neste dia", "No activities on this day"),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        textAlign = TextAlign.Center
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        text = t(
+                                            en,
+                                            "Toque no botão + para adicionar uma atividade em $tituloDataSelecionada.",
+                                            "Tap + to add an activity on $tituloDataSelecionada."
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        items(tarefasDoDia, key = { it.id }) { tarefa ->
+                            TarefaCard(
+                                tarefa = tarefa,
+                                dataExibicaoIso = dataSelecionadaIso,
+                                onAbrirComposta = { onAbrirComposta(tarefa) },
+                                onIniciarFoco = { onIniciarFoco(tarefa) },
+                                onAlternarConcluida = { marcada -> onAlternarConcluida(tarefa, marcada) },
+                                onEditar = { onEditar(tarefa) },
+                                onCopiar = { onCopiarTarefa(tarefa) }
+                            )
+                        }
                     }
                 }
             }
         } else {
-            items(tarefasDoDia, key = { it.id }) { tarefa ->
-                TarefaCard(
-                    tarefa = tarefa,
-                    dataExibicaoIso = dataSelecionadaIso,
-                    onAbrirComposta = { onAbrirComposta(tarefa) },
-                    onIniciarFoco = { onIniciarFoco(tarefa) },
-                    onAlternarConcluida = { marcada -> onAlternarConcluida(tarefa, marcada) },
-                    onEditar = { onEditar(tarefa) },
-                    onCopiar = { onCopiarTarefa(tarefa) }
-                )
+            LazyColumn(
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                item {
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CalendarioMensalCard(
+                            ano = anoExibido,
+                            mes = mesExibido,
+                            dataSelecionadaIso = dataSelecionadaIso,
+                            hojeIso = hojeIso,
+                            tarefas = tarefas,
+                            onMesAnterior = onMesAnterior,
+                            onProximoMes = onProximoMes,
+                            onSelecionarData = { novaIso ->
+                                onSelecionarDataIso(novaIso)
+                            },
+                            modifier = Modifier.widthIn(max = 380.dp)
+                        )
+                    }
+                }
+
+                if (mensagemAgenda != null) {
+                    item {
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onLimparMensagem() },
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.secondaryContainer
+                            )
+                        ) {
+                            Text(
+                                text = mensagemAgenda,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(12.dp)
+                            )
+                        }
+                    }
+                }
+
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "${t(en, "Atividades", "Activities")} • $tituloDataSelecionada",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (tarefasDoDia.isNotEmpty()) {
+                            TextButton(onClick = onAbrirCopiarDia) {
+                                Text(
+                                    text = t(en, "Copiar dia", "Copy day"),
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (tarefasDoDia.isEmpty()) {
+                    item {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                            )
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    text = t(en, "Nenhuma atividade neste dia", "No activities on this day"),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    textAlign = TextAlign.Center
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = t(
+                                        en,
+                                        "Toque no botão + para adicionar uma atividade em $tituloDataSelecionada.",
+                                        "Tap + to add an activity on $tituloDataSelecionada."
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    items(tarefasDoDia, key = { it.id }) { tarefa ->
+                        TarefaCard(
+                            tarefa = tarefa,
+                            dataExibicaoIso = dataSelecionadaIso,
+                            onAbrirComposta = { onAbrirComposta(tarefa) },
+                            onIniciarFoco = { onIniciarFoco(tarefa) },
+                            onAlternarConcluida = { marcada -> onAlternarConcluida(tarefa, marcada) },
+                            onEditar = { onEditar(tarefa) },
+                            onCopiar = { onCopiarTarefa(tarefa) }
+                        )
+                    }
+                }
             }
         }
     }
@@ -3361,7 +3504,8 @@ private fun CalendarioMensalCard(
     tarefas: List<Tarefa>,
     onMesAnterior: () -> Unit,
     onProximoMes: () -> Unit,
-    onSelecionarData: (String) -> Unit
+    onSelecionarData: (String) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val en = LocalEhIngles.current
     val nomesMeses = nomesMesesLocalizados(en)
@@ -3378,7 +3522,7 @@ private fun CalendarioMensalCard(
     val totalCelulas = ((offsetInicio + totalDiasMes + 6) / 7) * 7
 
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         )
@@ -3413,7 +3557,10 @@ private fun CalendarioMensalCard(
             Spacer(Modifier.height(6.dp))
 
             for (linha in 0 until (totalCelulas / 7)) {
-                Row(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     for (coluna in 0 until 7) {
                         val indice = linha * 7 + coluna
                         val diaDoMes = indice - offsetInicio + 1
@@ -3427,45 +3574,53 @@ private fun CalendarioMensalCard(
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .aspectRatio(1f)
-                                    .padding(2.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        when {
-                                            ehSelecionado -> MaterialTheme.colorScheme.primary
-                                            ehHoje -> MaterialTheme.colorScheme.secondaryContainer
-                                            else -> MaterialTheme.colorScheme.surfaceContainerLow
-                                        }
-                                    )
-                                    .clickable { onSelecionarData(celulaIso) },
+                                    .padding(vertical = 1.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text(
-                                        text = diaDoMes.toString(),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = if (ehSelecionado || ehHoje) FontWeight.Bold else FontWeight.Normal,
-                                        color = when {
-                                            ehSelecionado -> MaterialTheme.colorScheme.onPrimary
-                                            ehHoje -> MaterialTheme.colorScheme.onSecondaryContainer
-                                            else -> MaterialTheme.colorScheme.onSurface
-                                        }
-                                    )
-                                    if (temTarefa) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(5.dp)
-                                                .clip(CircleShape)
-                                                .background(
-                                                    if (ehSelecionado) MaterialTheme.colorScheme.onPrimary
-                                                    else MaterialTheme.colorScheme.primary
-                                                )
+                                Box(
+                                    modifier = Modifier
+                                        .sizeIn(maxWidth = 38.dp, maxHeight = 38.dp)
+                                        .fillMaxWidth()
+                                        .aspectRatio(1f)
+                                        .padding(2.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            when {
+                                                ehSelecionado -> MaterialTheme.colorScheme.primary
+                                                ehHoje -> MaterialTheme.colorScheme.secondaryContainer
+                                                else -> MaterialTheme.colorScheme.surfaceContainerLow
+                                            }
                                         )
+                                        .clickable { onSelecionarData(celulaIso) },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text(
+                                            text = diaDoMes.toString(),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = if (ehSelecionado || ehHoje) FontWeight.Bold else FontWeight.Normal,
+                                            color = when {
+                                                ehSelecionado -> MaterialTheme.colorScheme.onPrimary
+                                                ehHoje -> MaterialTheme.colorScheme.onSecondaryContainer
+                                                else -> MaterialTheme.colorScheme.onSurface
+                                            }
+                                        )
+                                        if (temTarefa) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(5.dp)
+                                                    .clip(CircleShape)
+                                                    .background(
+                                                        if (ehSelecionado) MaterialTheme.colorScheme.onPrimary
+                                                        else MaterialTheme.colorScheme.primary
+                                                    )
+                                            )
+                                        }
                                     }
                                 }
                             }
                         } else {
-                            Spacer(modifier = Modifier.weight(1f).aspectRatio(1f))
+                            Spacer(modifier = Modifier.weight(1f))
                         }
                     }
                 }
