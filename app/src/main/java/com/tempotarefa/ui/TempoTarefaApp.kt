@@ -50,6 +50,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -175,34 +176,38 @@ private fun diaDaSemanaDeIso(dataIso: String): DiaDaSemana {
     return DiaDaSemana.SEGUNDA
 }
 
-private fun formatarDataIsoBrCompleta(dataIso: String): String {
+private fun formatarDataIsoBrCompleta(dataIso: String, en: Boolean = false): String {
     val partes = dataIso.split("-")
     return if (partes.size == 3) {
         val diaSem = diaDaSemanaDeIso(dataIso)
-        "${diaSem.nomeCompleto} • ${partes[2]}/${partes[1]}/${partes[0]}"
+        if (en) {
+            "${diaSem.nomeCompletoLocalizado(true)} • ${partes[1]}/${partes[2]}/${partes[0]}"
+        } else {
+            "${diaSem.nomeCompleto} • ${partes[2]}/${partes[1]}/${partes[0]}"
+        }
     } else {
         dataIso
     }
 }
 
-private fun formatarDataBr(cal: Calendar): String {
+private fun formatarDataBr(cal: Calendar, en: Boolean = false): String {
     val dia = cal.get(Calendar.DAY_OF_MONTH).toString().padStart(2, '0')
     val mes = (cal.get(Calendar.MONTH) + 1).toString().padStart(2, '0')
-    return "$dia/$mes"
+    return if (en) "$mes/$dia" else "$dia/$mes"
 }
 
-private fun tituloDataSeletor(cal: Calendar, hojeCal: Calendar): String {
+private fun tituloDataSeletor(cal: Calendar, hojeCal: Calendar, en: Boolean = false): String {
     val isoSelecionada = formatarDataIso(cal)
     val isoHoje = formatarDataIso(hojeCal)
     if (isoSelecionada == isoHoje) {
-        return "Hoje • ${formatarDataBr(cal)}"
+        return "${t(en, "Hoje", "Today")} • ${formatarDataBr(cal, en)}"
     }
     val ontemCal = (hojeCal.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, -1) }
     if (isoSelecionada == formatarDataIso(ontemCal)) {
-        return "Ontem • ${formatarDataBr(cal)}"
+        return "${t(en, "Ontem", "Yesterday")} • ${formatarDataBr(cal, en)}"
     }
-    val diaSemana = DiaDaSemana.fromCalendarDayOfWeek(cal.get(Calendar.DAY_OF_WEEK)).sigla
-    return "$diaSemana • ${formatarDataBr(cal)}/${cal.get(Calendar.YEAR)}"
+    val diaSemana = DiaDaSemana.fromCalendarDayOfWeek(cal.get(Calendar.DAY_OF_WEEK)).siglaLocalizada(en)
+    return "$diaSemana • ${formatarDataBr(cal, en)}/${cal.get(Calendar.YEAR)}"
 }
 
 private fun encontrarAlvoParaAgora(tarefas: List<Tarefa>, hojeIso: String = formatarDataIso(Calendar.getInstance())): AlvoFoco? {
@@ -243,11 +248,53 @@ fun TempoTarefaApp(
     tarefaInicialId: String? = null,
     temasDisponiveis: List<TemaCustomizado> = TemasPadrao.TODOS,
     temaAtual: TemaCustomizado = TemasPadrao.CLARO,
+    idiomaAtual: IdiomaApp = IdiomaApp.SISTEMA,
+    onSelecionarIdioma: (IdiomaApp) -> Unit = {},
     mensagemTema: String? = null,
     onSelecionarTema: (TemaCustomizado) -> Unit = {},
     onImportarTemaJson: () -> Unit = {},
-    onExcluirTemaImportado: (TemaCustomizado) -> Unit = {}
+    onExcluirTemaImportado: (TemaCustomizado) -> Unit = {},
+    onAssistirAnuncioApoio: (onRecompensa: () -> Unit, onMensagem: (String) -> Unit) -> Unit = { onRecompensa, onMensagem ->
+        onRecompensa()
+        onMensagem("Obrigado pelo apoio!")
+    }
 ) {
+    val en = resolverEhIngles(idiomaAtual)
+    CompositionLocalProvider(LocalEhIngles provides en) {
+        TempoTarefaAppConteudo(
+            repository = repository,
+            agendador = agendador,
+            tarefaInicialId = tarefaInicialId,
+            temasDisponiveis = temasDisponiveis,
+            temaAtual = temaAtual,
+            idiomaAtual = idiomaAtual,
+            onSelecionarIdioma = onSelecionarIdioma,
+            mensagemTema = mensagemTema,
+            onSelecionarTema = onSelecionarTema,
+            onImportarTemaJson = onImportarTemaJson,
+            onExcluirTemaImportado = onExcluirTemaImportado,
+            onAssistirAnuncioApoio = onAssistirAnuncioApoio
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TempoTarefaAppConteudo(
+    repository: TarefaRepository,
+    agendador: AgendadorLembrete,
+    tarefaInicialId: String? = null,
+    temasDisponiveis: List<TemaCustomizado> = TemasPadrao.TODOS,
+    temaAtual: TemaCustomizado = TemasPadrao.CLARO,
+    idiomaAtual: IdiomaApp = IdiomaApp.SISTEMA,
+    onSelecionarIdioma: (IdiomaApp) -> Unit = {},
+    mensagemTema: String? = null,
+    onSelecionarTema: (TemaCustomizado) -> Unit = {},
+    onImportarTemaJson: () -> Unit = {},
+    onExcluirTemaImportado: (TemaCustomizado) -> Unit = {},
+    onAssistirAnuncioApoio: (onRecompensa: () -> Unit, onMensagem: (String) -> Unit) -> Unit
+) {
+    val en = LocalEhIngles.current
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var hojeIsoAtual by remember { mutableStateOf(formatarDataIso(Calendar.getInstance())) }
@@ -531,10 +578,13 @@ fun TempoTarefaApp(
         TelaConfiguracoes(
             temasDisponiveis = temasDisponiveis,
             temaAtual = temaAtual,
+            idiomaAtual = idiomaAtual,
+            onSelecionarIdioma = onSelecionarIdioma,
             mensagemTema = mensagemTema,
             onSelecionarTema = onSelecionarTema,
             onImportarTemaJson = onImportarTemaJson,
             onExcluirTemaImportado = onExcluirTemaImportado,
+            onAssistirAnuncioApoio = onAssistirAnuncioApoio,
             onVoltar = { mostrarConfiguracoes = false }
         )
         return
@@ -613,12 +663,12 @@ fun TempoTarefaApp(
                         Text(
                             text = when (abaAtual) {
                                 AbaPrincipal.TEMPO -> if (modoVisualizacaoTempo == ModoVisualizacaoTempo.LISTA) {
-                                    "Tempo por Atividade"
+                                    t(en, "Tempo por Atividade", "Time by Activity")
                                 } else {
-                                    "Mapa de 24h"
+                                    t(en, "Mapa de 24h", "24h Time Map")
                                 }
-                                AbaPrincipal.FOCO -> "Modo Foco"
-                                AbaPrincipal.AGENDA -> "Agenda • ${formatarDataIsoBrCompleta(dataSelecionadaAgendaIso)}"
+                                AbaPrincipal.FOCO -> t(en, "Modo Foco", "Focus Mode")
+                                AbaPrincipal.AGENDA -> "${t(en, "Agenda", "Schedule")} • ${formatarDataIsoBrCompleta(dataSelecionadaAgendaIso, en)}"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -663,7 +713,15 @@ fun TempoTarefaApp(
                         selected = selecionada,
                         onClick = { abaAtual = aba },
                         icon = { IconeAba(aba = aba, cor = corIcone) },
-                        label = { Text(aba.titulo) },
+                        label = {
+                            Text(
+                                when (aba) {
+                                    AbaPrincipal.TEMPO -> t(en, "Tempo", "Time")
+                                    AbaPrincipal.FOCO -> t(en, "Foco", "Focus")
+                                    AbaPrincipal.AGENDA -> t(en, "Agenda", "Schedule")
+                                }
+                            )
+                        },
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = MaterialTheme.colorScheme.primary,
                             selectedTextColor = MaterialTheme.colorScheme.primary,
@@ -1132,13 +1190,17 @@ private fun IconeAba(aba: AbaPrincipal, cor: Color) {
 private fun TelaConfiguracoes(
     temasDisponiveis: List<TemaCustomizado>,
     temaAtual: TemaCustomizado,
+    idiomaAtual: IdiomaApp,
+    onSelecionarIdioma: (IdiomaApp) -> Unit,
     mensagemTema: String?,
     onSelecionarTema: (TemaCustomizado) -> Unit,
     onImportarTemaJson: () -> Unit,
     onExcluirTemaImportado: (TemaCustomizado) -> Unit,
+    onAssistirAnuncioApoio: (onRecompensa: () -> Unit, onMensagem: (String) -> Unit) -> Unit,
     onVoltar: () -> Unit
 ) {
-    var abaConfig by remember { mutableIntStateOf(0) } // 0 = Doação, 1 = Temas
+    val en = LocalEhIngles.current
+    var abaConfig by remember { mutableIntStateOf(0) } // 0 = Apoio/Idioma, 1 = Temas
     var mostrarModeloJson by remember { mutableStateOf(false) }
     var apoiosAnuncio by remember { mutableIntStateOf(0) }
     var mensagemDoacao by remember { mutableStateOf<String?>(null) }
@@ -1146,9 +1208,9 @@ private fun TelaConfiguracoes(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Configurações", fontWeight = FontWeight.Bold) },
+                title = { Text(t(en, "Configurações", "Settings"), fontWeight = FontWeight.Bold) },
                 navigationIcon = {
-                    TextButton(onClick = onVoltar) { Text("← Voltar") }
+                    TextButton(onClick = onVoltar) { Text(t(en, "← Voltar", "← Back")) }
                 }
             )
         }
@@ -1162,12 +1224,12 @@ private fun TelaConfiguracoes(
                 Tab(
                     selected = abaConfig == 0,
                     onClick = { abaConfig = 0 },
-                    text = { Text("Doação") }
+                    text = { Text(t(en, "Geral", "General")) }
                 )
                 Tab(
                     selected = abaConfig == 1,
                     onClick = { abaConfig = 1 },
-                    text = { Text("Temas") }
+                    text = { Text(t(en, "Temas", "Themes")) }
                 )
             }
 
@@ -1181,6 +1243,51 @@ private fun TelaConfiguracoes(
                         Card(
                             modifier = Modifier.fillMaxWidth(),
                             colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                            )
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = t(en, "Idioma", "Language"),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    listOf(
+                                        IdiomaApp.SISTEMA to t(en, "Automático", "Auto"),
+                                        IdiomaApp.PORTUGUES to "Português",
+                                        IdiomaApp.INGLES to "English"
+                                    ).forEach { (idioma, label) ->
+                                        FilterChip(
+                                            selected = idiomaAtual == idioma,
+                                            onClick = { onSelecionarIdioma(idioma) },
+                                            modifier = Modifier.weight(1f),
+                                            label = {
+                                                Text(
+                                                    text = label,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                    textAlign = TextAlign.Center,
+                                                    modifier = Modifier.fillMaxWidth()
+                                                )
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    item {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(
                                 containerColor = MaterialTheme.colorScheme.primaryContainer
                             )
                         ) {
@@ -1189,13 +1296,17 @@ private fun TelaConfiguracoes(
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(
-                                    text = "Apoie o TempoTarefa",
+                                    text = t(en, "Apoie o TempoTarefa", "Support TempoTarefa"),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
                                 Text(
-                                    text = "Este app é gratuito e de código aberto (Apache 2.0). Você pode apoiar o desenvolvimento sem gastar nada assistindo a um anúncio voluntário ou fazendo uma doação direta.",
+                                    text = t(
+                                        en,
+                                        "Este app é gratuito e de código aberto (Apache 2.0). Você pode apoiar o desenvolvimento sem gastar nada assistindo a um anúncio voluntário.",
+                                        "This app is free and open source (Apache 2.0). You can support development at no cost by watching an optional rewarded ad."
+                                    ),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
@@ -1232,57 +1343,42 @@ private fun TelaConfiguracoes(
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Text(
-                                    text = "Doação gratuita (Anúncio)",
+                                    text = t(en, "Apoio gratuito (Anúncio)", "Free Support (Ad)"),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
-                                    text = "Assista a um anúncio curto opcional para apoiar o projeto sem pagar nada.",
+                                    text = t(
+                                        en,
+                                        "Assista a um anúncio curto opcional para apoiar o projeto sem pagar nada.",
+                                        "Watch an optional short ad to support the project for free."
+                                    ),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 if (apoiosAnuncio > 0) {
                                     Text(
-                                        text = "Apoios nesta sessão: $apoiosAnuncio",
+                                        text = t(
+                                            en,
+                                            "Apoios nesta sessão: $apoiosAnuncio",
+                                            "Supports in this session: $apoiosAnuncio"
+                                        ),
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.primary
                                     )
                                 }
                                 Button(
                                     onClick = {
-                                        apoiosAnuncio += 1
-                                        mensagemDoacao = "Obrigado pelo apoio! (Modo de teste: conecte o ID do AdMob quando publicar.)"
+                                        onAssistirAnuncioApoio(
+                                            { apoiosAnuncio += 1 },
+                                            { msg -> mensagemDoacao = msg }
+                                        )
                                     },
                                     shape = MaterialTheme.shapes.medium,
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Text("Assistir anúncio para apoiar")
+                                    Text(t(en, "Assistir anúncio para apoiar", "Watch ad to support"))
                                 }
-                            }
-                        }
-                    }
-
-                    item {
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                            )
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text(
-                                    text = "Doação direta",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    text = "Em breve você poderá adicionar aqui sua chave Pix, GitHub Sponsors ou Ko-fi.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
                             }
                         }
                     }
@@ -1301,12 +1397,16 @@ private fun TelaConfiguracoes(
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Text(
-                                    text = "Sobre o TempoTarefa",
+                                    text = t(en, "Sobre o TempoTarefa", "About TempoTarefa"),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
-                                    text = "Código aberto • Licença Apache 2.0 • Copyright 2026 Marcos.",
+                                    text = t(
+                                        en,
+                                        "Código aberto • Licença Apache 2.0 • Copyright 2026 Marcos.",
+                                        "Open source • Apache 2.0 License • Copyright 2026 Marcos."
+                                    ),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -1339,6 +1439,13 @@ private fun TelaConfiguracoes(
 
                     items(temasDisponiveis, key = { it.id }) { tema ->
                         val selecionado = tema.id == temaAtual.id
+                        val nomeTemaExibido = when (tema.id) {
+                            TemasPadrao.AZUL_TERRA.id -> t(en, "Azul Terra", "Earth Blue")
+                            TemasPadrao.AZUL_COSMICO.id -> t(en, "Azul Cósmico", "Cosmic Blue")
+                            TemasPadrao.TERMINAL.id -> t(en, "Terminal (Linux)", "Terminal (Linux)")
+                            TemasPadrao.ROSA_MORANGO.id -> t(en, "Rosa Morango", "Strawberry Pink")
+                            else -> tema.nome
+                        }
                         Card(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1360,15 +1467,15 @@ private fun TelaConfiguracoes(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = tema.nome,
+                                        text = nomeTemaExibido,
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.SemiBold
                                     )
                                     Text(
                                         text = buildString {
-                                            append("Cantos: ${tema.cornerRadiusDp}dp")
-                                            if (tema.fonteMonoespacada) append(" • Fonte Terminal")
-                                            if (tema.importado) append(" • Importado")
+                                            append("${t(en, "Cantos", "Corners")}: ${tema.cornerRadiusDp}dp")
+                                            if (tema.fonteMonoespacada) append(" • ${t(en, "Fonte Terminal", "Monospace Font")}")
+                                            if (tema.importado) append(" • ${t(en, "Importado", "Imported")}")
                                         },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1376,12 +1483,12 @@ private fun TelaConfiguracoes(
                                 }
                                 if (tema.importado) {
                                     TextButton(onClick = { onExcluirTemaImportado(tema) }) {
-                                        Text("Excluir", color = MaterialTheme.colorScheme.error)
+                                        Text(t(en, "Excluir", "Delete"), color = MaterialTheme.colorScheme.error)
                                     }
                                 }
                                 if (selecionado) {
                                     Text(
-                                        text = "Ativo",
+                                        text = t(en, "Ativo", "Active"),
                                         style = MaterialTheme.typography.labelLarge,
                                         color = MaterialTheme.colorScheme.primary,
                                         fontWeight = FontWeight.Bold
@@ -1401,14 +1508,14 @@ private fun TelaConfiguracoes(
                                 shape = MaterialTheme.shapes.medium,
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text("Importar .json")
+                                Text(t(en, "Importar .json", "Import .json"), maxLines = 1, softWrap = false)
                             }
                             OutlinedButton(
                                 onClick = { mostrarModeloJson = true },
                                 shape = MaterialTheme.shapes.medium,
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text("Ver modelo")
+                                Text(t(en, "Ver modelo", "Template"), maxLines = 1, softWrap = false)
                             }
                         }
                     }
@@ -1420,11 +1527,15 @@ private fun TelaConfiguracoes(
     if (mostrarModeloJson) {
         AlertDialog(
             onDismissRequest = { mostrarModeloJson = false },
-            title = { Text("Modelo de tema (.json)") },
+            title = { Text(t(en, "Modelo de tema (.json)", "Theme template (.json)")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Crie um arquivo .json com este formato (cornerRadiusDp = 0 deixa quadrado, 16-24 deixa bem redondo):",
+                        text = t(
+                            en,
+                            "Crie um arquivo .json com este formato (cornerRadiusDp = 0 deixa quadrado, 16-24 deixa bem redondo):",
+                            "Create a .json file with this format (cornerRadiusDp = 0 for sharp corners, 16-24 for rounded):"
+                        ),
                         style = MaterialTheme.typography.bodySmall
                     )
                     Text(
@@ -1438,7 +1549,7 @@ private fun TelaConfiguracoes(
                     onClick = { mostrarModeloJson = false },
                     shape = MaterialTheme.shapes.medium
                 ) {
-                    Text("Fechar")
+                    Text(t(en, "Fechar", "Close"))
                 }
             }
         )
@@ -1455,6 +1566,7 @@ private fun TelaDetalhesEvento(
     onExcluirSubAtividade: (String) -> Unit,
     onFocarSubAtividade: (String?) -> Unit
 ) {
+    val en = LocalEhIngles.current
     var mostrarDialogNovaSub by remember { mutableStateOf(false) }
 
     Scaffold(
@@ -1464,14 +1576,14 @@ private fun TelaDetalhesEvento(
                     Column {
                         Text(tarefa.titulo, fontWeight = FontWeight.Bold)
                         Text(
-                            text = "${tarefa.dataCompletaFormatada()} • ${tarefa.intervaloFormatado()}",
+                            text = "${formatarDataIsoBrCompleta(tarefa.dataIso, en)} • ${tarefa.intervaloFormatado()}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 },
                 navigationIcon = {
-                    TextButton(onClick = onVoltar) { Text("← Voltar") }
+                    TextButton(onClick = onVoltar) { Text(t(en, "← Voltar", "← Back")) }
                 }
             )
         },
@@ -1506,7 +1618,7 @@ private fun TelaDetalhesEvento(
                 ) {
                     Column {
                         Text(
-                            text = "Tempo total no evento",
+                            text = t(en, "Tempo total no evento", "Total event time"),
                             style = MaterialTheme.typography.labelMedium
                         )
                         Text(
@@ -1519,7 +1631,7 @@ private fun TelaDetalhesEvento(
                         onClick = { onFocarSubAtividade(null) },
                         shape = MaterialTheme.shapes.medium
                     ) {
-                        Text("Focar evento")
+                        Text(t(en, "Focar evento", "Focus event"))
                     }
                 }
             }
@@ -1532,7 +1644,11 @@ private fun TelaDetalhesEvento(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "Toque no + para adicionar atividades com horário dentro de ${tarefa.intervaloFormatado()}.",
+                        text = t(
+                            en,
+                            "Toque no + para adicionar atividades com horário dentro de ${tarefa.intervaloFormatado()}.",
+                            "Tap + to add timed activities inside ${tarefa.intervaloFormatado()}."
+                        ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
@@ -1567,13 +1683,13 @@ private fun TelaDetalhesEvento(
                                         textDecoration = if (sub.concluida) TextDecoration.LineThrough else null
                                     )
                                     Text(
-                                        text = if (sub.ehSimples) "Simples" else sub.intervaloFormatado(),
+                                        text = if (sub.ehSimples) t(en, "Simples", "Simple") else sub.intervaloFormatado(),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     if (sub.tempoRegistradoSegundos > 0) {
                                         Text(
-                                            text = "Tempo: ${formatarDuracao(sub.tempoRegistradoSegundos)}",
+                                            text = "${t(en, "Tempo", "Time")}: ${formatarDuracao(sub.tempoRegistradoSegundos)}",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.primary
                                         )
@@ -1587,7 +1703,7 @@ private fun TelaDetalhesEvento(
                                         onClick = { onFocarSubAtividade(sub.id) },
                                         shape = MaterialTheme.shapes.medium
                                     ) {
-                                        Text("Focar")
+                                        Text(t(en, "Focar", "Focus"))
                                     }
                                 }
                             }
@@ -1616,6 +1732,7 @@ private fun NovaSubAtividadeDialog(
     onDismiss: () -> Unit,
     onConfirm: (String, Boolean, Int, Int, Int, Int) -> Unit
 ) {
+    val en = LocalEhIngles.current
     var titulo by remember { mutableStateOf("") }
     var ehSimples by remember { mutableStateOf(false) }
     var horaInicioTexto by remember { mutableStateOf("00") }
@@ -1632,10 +1749,10 @@ private fun NovaSubAtividadeDialog(
         val iniMin = hIni * 60 + mIni
         val fimMin = hFim * 60 + mFim
         when {
-            fimMin <= iniMin -> "Informe um horário válido (fim maior que início)."
+            fimMin <= iniMin -> t(en, "Informe um horário válido (fim maior que início).", "Enter a valid time range (end must be after start).")
             evento.subAtividades.any {
                 !it.ehSimples && intervalosConflitam(iniMin, fimMin, it.inicioEmMinutos(), it.fimEmMinutos())
-            } -> "Este horário conflita com outra tarefa deste evento."
+            } -> t(en, "Este horário conflita com outra tarefa deste evento.", "This time conflicts with another task in this event.")
             else -> null
         }
     } else null
@@ -1649,7 +1766,7 @@ private fun NovaSubAtividadeDialog(
         onDismissRequest = onDismiss,
         title = {
             Column {
-                Text("Novo item no evento")
+                Text(t(en, "Novo item no evento", "New item in event"))
                 Text(
                     text = "${evento.titulo} (${evento.intervaloFormatado()})",
                     style = MaterialTheme.typography.bodySmall,
@@ -1665,7 +1782,7 @@ private fun NovaSubAtividadeDialog(
                 OutlinedTextField(
                     value = titulo,
                     onValueChange = { titulo = it },
-                    label = { Text("Nome") },
+                    label = { Text(t(en, "Nome", "Name")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1679,7 +1796,7 @@ private fun NovaSubAtividadeDialog(
                         modifier = Modifier.weight(1f),
                         label = {
                             Text(
-                                text = "Com horário",
+                                text = t(en, "Com horário", "Timed"),
                                 maxLines = 1,
                                 softWrap = false
                             )
@@ -1691,7 +1808,7 @@ private fun NovaSubAtividadeDialog(
                         modifier = Modifier.weight(1f),
                         label = {
                             Text(
-                                text = "Simples",
+                                text = t(en, "Simples", "Simple"),
                                 maxLines = 1,
                                 softWrap = false
                             )
@@ -1699,12 +1816,12 @@ private fun NovaSubAtividadeDialog(
                     )
                 }
                 if (!ehSimples) {
-                    Text("Início", style = MaterialTheme.typography.labelMedium)
+                    Text(t(en, "Início", "Start"), style = MaterialTheme.typography.labelMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = horaInicioTexto,
                             onValueChange = { if (it.length <= 2) horaInicioTexto = it.filter(Char::isDigit) },
-                            label = { Text("Hora") },
+                            label = { Text(t(en, "Hora", "Hour")) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
                             modifier = Modifier.weight(1f)
@@ -1718,12 +1835,12 @@ private fun NovaSubAtividadeDialog(
                             modifier = Modifier.weight(1f)
                         )
                     }
-                    Text("Fim", style = MaterialTheme.typography.labelMedium)
+                    Text(t(en, "Fim", "End"), style = MaterialTheme.typography.labelMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = horaFimTexto,
                             onValueChange = { if (it.length <= 2) horaFimTexto = it.filter(Char::isDigit) },
-                            label = { Text("Hora") },
+                            label = { Text(t(en, "Hora", "Hour")) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
                             modifier = Modifier.weight(1f)
@@ -1746,7 +1863,11 @@ private fun NovaSubAtividadeDialog(
                     }
                 } else {
                     Text(
-                        text = "Atividade simples: apenas nome e check (sem horário).",
+                        text = t(
+                            en,
+                            "Atividade simples: apenas nome e check (sem horário).",
+                            "Simple activity: name and check only (no fixed time)."
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1761,11 +1882,11 @@ private fun NovaSubAtividadeDialog(
                     onConfirm(titulo, ehSimples, hIni ?: 0, mIni ?: 0, hFim ?: 0, mFim ?: 0)
                 }
             ) {
-                Text("Salvar")
+                Text(t(en, "Salvar", "Save"))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancelar") }
+            TextButton(onClick = onDismiss) { Text(t(en, "Cancelar", "Cancel")) }
         }
     )
 }
@@ -1849,6 +1970,7 @@ private fun TelaTempoAtividades(
     segundosEmAndamento: Long,
     onIrParaFoco: (AlvoFoco) -> Unit
 ) {
+    val en = LocalEhIngles.current
     val hojeCal = remember(hojeIso) {
         val partes = hojeIso.split("-")
         Calendar.getInstance().apply {
@@ -2023,12 +2145,16 @@ private fun TelaTempoAtividades(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
-                text = "Nenhuma atividade registrada",
+                text = t(en, "Nenhuma atividade registrada", "No activities recorded"),
                 style = MaterialTheme.typography.titleMedium
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "Quando você cronometrar suas atividades, o tempo dedicado a cada uma aparecerá aqui.",
+                text = t(
+                    en,
+                    "Quando você cronometrar suas atividades, o tempo dedicado a cada uma aparecerá aqui.",
+                    "When you track your activities, the time dedicated to each one will appear here."
+                ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
@@ -2063,7 +2189,7 @@ private fun TelaTempoAtividades(
                         )
                     }
                     Text(
-                        text = tituloDataSeletor(dataSelecionadaCal, hojeCal),
+                        text = tituloDataSeletor(dataSelecionadaCal, hojeCal, en),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
@@ -2091,7 +2217,11 @@ private fun TelaTempoAtividades(
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
-                        text = if (ehHoje) "Tempo cronometrado hoje" else "Tempo cronometrado no dia",
+                        text = if (ehHoje) {
+                            t(en, "Tempo cronometrado hoje", "Time tracked today")
+                        } else {
+                            t(en, "Tempo cronometrado no dia", "Time tracked on this day")
+                        },
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
@@ -2133,7 +2263,7 @@ private fun TelaTempoAtividades(
                     )
                 ) {
                     Text(
-                        text = "Nenhum tempo registrado neste dia.",
+                        text = t(en, "Nenhum tempo registrado neste dia.", "No time recorded on this day."),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(16.dp)
@@ -2176,9 +2306,9 @@ private fun TelaTempoAtividades(
                             )
                             Text(
                                 text = if (tarefa.tipo == TipoAtividade.COMPOSTA) {
-                                    "${tarefa.dataCurtaFormatada()} (${tarefa.diaDaSemana.sigla}) • ${tarefa.intervaloFormatado()} • Composta"
+                                    "${tarefa.dataCurtaFormatada()} (${tarefa.diaDaSemana.siglaLocalizada(en)}) • ${tarefa.intervaloFormatado()} • ${t(en, "Evento", "Event")}"
                                 } else {
-                                    "${tarefa.dataCurtaFormatada()} (${tarefa.diaDaSemana.sigla}) • Simples"
+                                    "${tarefa.dataCurtaFormatada()} (${tarefa.diaDaSemana.siglaLocalizada(en)}) • ${t(en, "Simples", "Simple")}"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -2262,8 +2392,9 @@ private fun Grade24HorasCard(
             modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            val en = LocalEhIngles.current
             Text(
-                text = "Planilha do dia (12 × 2h • cada célula = 1h)",
+                text = t(en, "Planilha do dia (12 × 2h • cada célula = 1h)", "Daily 24h sheet (12 × 2h • each cell = 1h)"),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -2432,8 +2563,9 @@ private fun CelulaHoraGrade(
             }
         }
 
+        val en = LocalEhIngles.current
         val textoResumo = when {
-            blocos.isEmpty() -> "Livre"
+            blocos.isEmpty() -> t(en, "Livre", "Free")
             blocos.size == 1 -> blocos.first().titulo
             else -> "${blocos.first().titulo} +${blocos.size - 1}"
         }
@@ -2466,8 +2598,9 @@ private fun LegendaGrade24hCard(
             modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            val en = LocalEhIngles.current
             Text(
-                text = "Legenda das atividades no dia",
+                text = t(en, "Legenda das atividades no dia", "Day activity legend"),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold
             )
@@ -2499,7 +2632,11 @@ private fun LegendaGrade24hCard(
                             )
                             Text(
                                 text = "${formatarMinutoDia(bloco.inicioMin)} – ${formatarMinutoDia(bloco.fimMin)}" +
-                                    if (bloco.ehSimples) " • Simples (Foco)" else " • $pct% cumprido",
+                                    if (bloco.ehSimples) {
+                                        " • ${t(en, "Simples (Foco)", "Simple (Focus)")}"
+                                    } else {
+                                        " • $pct% ${t(en, "cumprido", "completed")}"
+                                    },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -2575,6 +2712,7 @@ private fun TelaFocoPrincipal(
     onReiniciarTemporizador: () -> Unit,
     onIrParaAgenda: () -> Unit
 ) {
+    val en = LocalEhIngles.current
     var menuTarefaAberto by remember { mutableStateOf(false) }
     var menuSubAberto by remember { mutableStateOf(false) }
     var mostrarDialogTempoCustom by remember { mutableStateOf(false) }
@@ -2618,13 +2756,17 @@ private fun TelaFocoPrincipal(
     ) {
         if (!modoTemporizador && tarefasDeHoje.isEmpty()) {
             Text(
-                text = "Nenhuma atividade programada para hoje",
+                text = t(en, "Nenhuma atividade programada para hoje", "No activities scheduled for today"),
                 style = MaterialTheme.typography.titleMedium,
                 textAlign = TextAlign.Center
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "Cadastre uma atividade para hoje na Agenda ou use o Temporizador regressivo para definir um tempo limite.",
+                text = t(
+                    en,
+                    "Cadastre uma atividade para hoje na Agenda ou use o Temporizador regressivo para definir um tempo limite.",
+                    "Add an activity for today in Schedule or use the countdown Timer to set a time limit."
+                ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
@@ -2635,7 +2777,7 @@ private fun TelaFocoPrincipal(
                 shape = MaterialTheme.shapes.medium,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Adicionar atividade para hoje")
+                Text(t(en, "Adicionar atividade para hoje", "Add activity for today"))
             }
             Spacer(Modifier.height(12.dp))
             OutlinedButton(
@@ -2643,7 +2785,7 @@ private fun TelaFocoPrincipal(
                 shape = MaterialTheme.shapes.medium,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Modo Temporizador (decrescente)")
+                Text(t(en, "Modo Temporizador (decrescente)", "Countdown Timer Mode"))
             }
             return
         }
@@ -2679,17 +2821,17 @@ private fun TelaFocoPrincipal(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 OutlinedTextField(
-                    value = tarefaAtual?.titulo ?: "Temporizador livre",
+                    value = tarefaAtual?.titulo ?: t(en, "Temporizador livre", "Free timer"),
                     onValueChange = {},
                     readOnly = true,
-                    label = { Text("Evento / Atividade de hoje") },
-                    supportingText = tarefaAtual?.let { t ->
+                    label = { Text(t(en, "Evento / Atividade de hoje", "Today's Event / Activity")) },
+                    supportingText = tarefaAtual?.let { tItem ->
                         {
                             Text(
-                                if (t.tipo == TipoAtividade.COMPOSTA) {
-                                    "${t.dataCurtaFormatada()} (${t.diaDaSemana.sigla}) • ${t.intervaloFormatado()}"
+                                if (tItem.tipo == TipoAtividade.COMPOSTA) {
+                                    "${tItem.dataCurtaFormatada()} (${tItem.diaDaSemana.siglaLocalizada(en)}) • ${tItem.intervaloFormatado()}"
                                 } else {
-                                    "${t.dataCurtaFormatada()} (${t.diaDaSemana.sigla}) • Simples"
+                                    "${tItem.dataCurtaFormatada()} (${tItem.diaDaSemana.siglaLocalizada(en)}) • ${t(en, "Simples", "Simple")}"
                                 }
                             )
                         }
@@ -2711,9 +2853,9 @@ private fun TelaFocoPrincipal(
                                     Text(tarefa.titulo, fontWeight = FontWeight.Medium)
                                     Text(
                                         text = if (tarefa.tipo == TipoAtividade.COMPOSTA) {
-                                            "${tarefa.dataCurtaFormatada()} (${tarefa.diaDaSemana.sigla}) • ${tarefa.intervaloFormatado()}"
+                                            "${tarefa.dataCurtaFormatada()} (${tarefa.diaDaSemana.siglaLocalizada(en)}) • ${tarefa.intervaloFormatado()}"
                                         } else {
-                                            "${tarefa.dataCurtaFormatada()} (${tarefa.diaDaSemana.sigla}) • Simples"
+                                            "${tarefa.dataCurtaFormatada()} (${tarefa.diaDaSemana.siglaLocalizada(en)}) • ${t(en, "Simples", "Simple")}"
                                         },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -2738,10 +2880,10 @@ private fun TelaFocoPrincipal(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     OutlinedTextField(
-                        value = subAtual?.let { "${it.titulo} (${it.intervaloFormatado()})" } ?: "Evento geral",
+                        value = subAtual?.let { "${it.titulo} (${it.intervaloFormatado()})" } ?: t(en, "Evento geral", "Whole event"),
                         onValueChange = {},
                         readOnly = true,
-                        label = { Text("Atividade do evento") },
+                        label = { Text(t(en, "Atividade do evento", "Event sub-activity")) },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = menuSubAberto) },
                         modifier = Modifier
                             .menuAnchor()
@@ -2753,7 +2895,7 @@ private fun TelaFocoPrincipal(
                         onDismissRequest = { menuSubAberto = false }
                     ) {
                         DropdownMenuItem(
-                            text = { Text("Evento geral") },
+                            text = { Text(t(en, "Evento geral", "Whole event")) },
                             onClick = {
                                 onSelecionarSubAtividade(null)
                                 menuSubAberto = false
@@ -2782,7 +2924,7 @@ private fun TelaFocoPrincipal(
             }
         } else {
             Text(
-                text = "Temporizador livre",
+                text = t(en, "Temporizador livre", "Free timer"),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.primary
@@ -2818,7 +2960,7 @@ private fun TelaFocoPrincipal(
                 enabled = !cronometroRodando,
                 onClick = { mostrarDialogTempoCustom = true }
             ) {
-                Text("Definir outro tempo")
+                Text(t(en, "Definir outro tempo", "Set custom time"))
             }
         }
 
@@ -2839,9 +2981,9 @@ private fun TelaFocoPrincipal(
             }
             Text(
                 text = if (modoTemporizador) {
-                    "Tempo salvo na atividade: ${formatarDuracao(tempoAcumuladoAtual)}"
+                    "${t(en, "Tempo salvo na atividade", "Saved activity time")}: ${formatarDuracao(tempoAcumuladoAtual)}"
                 } else {
-                    "Total acumulado: ${formatarDuracao(totalComSessao)}"
+                    "${t(en, "Total acumulado", "Total accumulated")}: ${formatarDuracao(totalComSessao)}"
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -2850,7 +2992,7 @@ private fun TelaFocoPrincipal(
 
         if (!modoTemporizador) {
             Text(
-                text = "O tempo é salvo automaticamente ao pausar.",
+                text = t(en, "O tempo é salvo automaticamente ao pausar.", "Time is saved automatically when paused."),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -2867,11 +3009,11 @@ private fun TelaFocoPrincipal(
         ) {
             Text(
                 text = when {
-                    modoTemporizador && cronometroRodando -> "Pausar temporizador"
-                    modoTemporizador && segundosSessao > 0 -> "Retomar temporizador"
-                    modoTemporizador -> "Iniciar temporizador"
-                    cronometroRodando -> "Pausar e salvar"
-                    else -> "Iniciar cronômetro"
+                    modoTemporizador && cronometroRodando -> t(en, "Pausar temporizador", "Pause timer")
+                    modoTemporizador && segundosSessao > 0 -> t(en, "Retomar temporizador", "Resume timer")
+                    modoTemporizador -> t(en, "Iniciar temporizador", "Start timer")
+                    cronometroRodando -> t(en, "Pausar e salvar", "Pause & save")
+                    else -> t(en, "Iniciar cronômetro", "Start stopwatch")
                 },
                 style = MaterialTheme.typography.titleMedium
             )
@@ -2884,7 +3026,7 @@ private fun TelaFocoPrincipal(
                 shape = MaterialTheme.shapes.medium,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Reiniciar temporizador")
+                Text(t(en, "Reiniciar temporizador", "Reset timer"))
             }
         }
 
@@ -2896,9 +3038,9 @@ private fun TelaFocoPrincipal(
         ) {
             Text(
                 text = if (modoTemporizador) {
-                    "Mudar para Cronômetro (crescente)"
+                    t(en, "Mudar para Cronômetro (crescente)", "Switch to Stopwatch (count up)")
                 } else {
-                    "Mudar para Temporizador (decrescente)"
+                    t(en, "Mudar para Temporizador (decrescente)", "Switch to Timer (countdown)")
                 },
                 maxLines = 1,
                 softWrap = false
@@ -2915,11 +3057,15 @@ private fun TelaFocoPrincipal(
 
         AlertDialog(
             onDismissRequest = { mostrarDialogTempoCustom = false },
-            title = { Text("Tempo limite") },
+            title = { Text(t(en, "Tempo limite", "Time limit")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Defina quanto tempo o temporizador vai contar de forma decrescente:",
+                        text = t(
+                            en,
+                            "Defina quanto tempo o temporizador vai contar de forma decrescente:",
+                            "Set how long the countdown timer should run:"
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -2927,7 +3073,7 @@ private fun TelaFocoPrincipal(
                         OutlinedTextField(
                             value = horasTxt,
                             onValueChange = { if (it.length <= 2) horasTxt = it.filter(Char::isDigit) },
-                            label = { Text("Horas") },
+                            label = { Text(t(en, "Horas", "Hours")) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
                             modifier = Modifier.weight(1f)
@@ -2935,7 +3081,7 @@ private fun TelaFocoPrincipal(
                         OutlinedTextField(
                             value = minTxt,
                             onValueChange = { if (it.length <= 2) minTxt = it.filter(Char::isDigit) },
-                            label = { Text("Minutos") },
+                            label = { Text(t(en, "Minutos", "Minutes")) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
                             modifier = Modifier.weight(1f)
@@ -2952,12 +3098,12 @@ private fun TelaFocoPrincipal(
                         mostrarDialogTempoCustom = false
                     }
                 ) {
-                    Text("Aplicar")
+                    Text(t(en, "Aplicar", "Apply"))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { mostrarDialogTempoCustom = false }) {
-                    Text("Cancelar")
+                    Text(t(en, "Cancelar", "Cancel"))
                 }
             }
         )
@@ -3041,6 +3187,7 @@ private fun TelaAgendaCalendario(
     onEditar: (Tarefa) -> Unit,
     onCopiarTarefa: (Tarefa) -> Unit
 ) {
+    val en = LocalEhIngles.current
     val hoje = remember(hojeIso) { Calendar.getInstance() }
     val partesIniciais = remember(dataSelecionadaIso) {
         val p = dataSelecionadaIso.split("-")
@@ -3071,8 +3218,8 @@ private fun TelaAgendaCalendario(
             )
     }
 
-    val tituloDataSelecionada = remember(dataSelecionadaIso) {
-        formatarDataIsoBrCompleta(dataSelecionadaIso)
+    val tituloDataSelecionada = remember(dataSelecionadaIso, en) {
+        formatarDataIsoBrCompleta(dataSelecionadaIso, en)
     }
 
     LazyColumn(
@@ -3139,7 +3286,7 @@ private fun TelaAgendaCalendario(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Atividades • $tituloDataSelecionada",
+                    text = "${t(en, "Atividades", "Activities")} • $tituloDataSelecionada",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f)
@@ -3147,7 +3294,7 @@ private fun TelaAgendaCalendario(
                 if (tarefasDoDia.isNotEmpty()) {
                     TextButton(onClick = onAbrirCopiarDia) {
                         Text(
-                            text = "Copiar dia",
+                            text = t(en, "Copiar dia", "Copy day"),
                             maxLines = 1,
                             softWrap = false
                         )
@@ -3171,13 +3318,17 @@ private fun TelaAgendaCalendario(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
-                            text = "Nenhuma atividade neste dia",
+                            text = t(en, "Nenhuma atividade neste dia", "No activities on this day"),
                             style = MaterialTheme.typography.bodyLarge,
                             textAlign = TextAlign.Center
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "Toque no botão + para adicionar uma atividade em $tituloDataSelecionada.",
+                            text = t(
+                                en,
+                                "Toque no botão + para adicionar uma atividade em $tituloDataSelecionada.",
+                                "Tap + to add an activity on $tituloDataSelecionada."
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
@@ -3212,6 +3363,9 @@ private fun CalendarioMensalCard(
     onProximoMes: () -> Unit,
     onSelecionarData: (String) -> Unit
 ) {
+    val en = LocalEhIngles.current
+    val nomesMeses = nomesMesesLocalizados(en)
+    val letrasSemana = letrasSemanaLocalizadas(en)
     val primeiroDiaCal = remember(ano, mes) {
         Calendar.getInstance().apply {
             set(Calendar.YEAR, ano)
@@ -3237,7 +3391,7 @@ private fun CalendarioMensalCard(
             ) {
                 TextButton(onClick = onMesAnterior) { Text("◀") }
                 Text(
-                    text = "${NOMES_MESES[mes]} $ano",
+                    text = "${nomesMeses[mes]} $ano",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
@@ -3245,7 +3399,7 @@ private fun CalendarioMensalCard(
             }
 
             Row(modifier = Modifier.fillMaxWidth()) {
-                listOf("D", "S", "T", "Q", "Q", "S", "S").forEach { letra ->
+                letrasSemana.forEach { letra ->
                     Text(
                         text = letra,
                         modifier = Modifier.weight(1f),
@@ -3330,9 +3484,10 @@ private fun TarefaCard(
     onEditar: () -> Unit,
     onCopiar: () -> Unit
 ) {
+    val en = LocalEhIngles.current
     val ehComposta = tarefa.tipo == TipoAtividade.COMPOSTA
     val concluidaNesteDia = tarefa.estaConcluidaNaData(dataExibicaoIso)
-    val descRepeticao = tarefa.descricaoRepeticao()
+    val descRepeticao = tarefa.descricaoRepeticaoLocalizada(en)
 
     Card(
         modifier = Modifier
@@ -3363,13 +3518,13 @@ private fun TarefaCard(
                         text = if (ehComposta) {
                             buildString {
                                 append(tarefa.intervaloFormatado())
-                                append(" • Composta (${tarefa.subAtividades.size} itens)")
+                                append(" • ${t(en, "Evento", "Event")} (${tarefa.subAtividades.size} ${t(en, "itens", "items")})")
                                 if (tarefa.lembreteAtivo) append(" • 🔔")
                                 if (descRepeticao.isNotBlank()) append(" • 🔁 $descRepeticao")
                             }
                         } else {
                             buildString {
-                                append("Atividade simples")
+                                append(t(en, "Atividade simples", "Simple activity"))
                                 if (descRepeticao.isNotBlank()) append(" • 🔁 $descRepeticao")
                             }
                         },
@@ -3378,7 +3533,7 @@ private fun TarefaCard(
                     )
                     if (tarefa.tempoTotalSegundos() > 0) {
                         Text(
-                            text = "Tempo cronometrado: ${formatarDuracao(tarefa.tempoTotalSegundos())}",
+                            text = "${t(en, "Tempo cronometrado", "Tracked time")}: ${formatarDuracao(tarefa.tempoTotalSegundos())}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -3397,13 +3552,13 @@ private fun TarefaCard(
                         onClick = onEditar,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                     ) {
-                        Text("Editar", maxLines = 1, softWrap = false)
+                        Text(t(en, "Editar", "Edit"), maxLines = 1, softWrap = false)
                     }
                     TextButton(
                         onClick = onCopiar,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                     ) {
-                        Text("Copiar", maxLines = 1, softWrap = false)
+                        Text(t(en, "Copiar", "Copy"), maxLines = 1, softWrap = false)
                     }
                     Spacer(Modifier.weight(1f))
                     OutlinedButton(
@@ -3411,14 +3566,14 @@ private fun TarefaCard(
                         shape = MaterialTheme.shapes.medium,
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                     ) {
-                        Text("Itens", maxLines = 1, softWrap = false)
+                        Text(t(en, "Itens", "Items"), maxLines = 1, softWrap = false)
                     }
                     Button(
                         onClick = onIniciarFoco,
                         shape = MaterialTheme.shapes.medium,
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                     ) {
-                        Text("Foco", maxLines = 1, softWrap = false)
+                        Text(t(en, "Foco", "Focus"), maxLines = 1, softWrap = false)
                     }
                 }
             } else {
@@ -3428,10 +3583,10 @@ private fun TarefaCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     TextButton(onClick = onCopiar) {
-                        Text("Copiar", maxLines = 1, softWrap = false)
+                        Text(t(en, "Copiar", "Copy"), maxLines = 1, softWrap = false)
                     }
                     TextButton(onClick = onEditar) {
-                        Text("Editar", maxLines = 1, softWrap = false)
+                        Text(t(en, "Editar", "Edit"), maxLines = 1, softWrap = false)
                     }
                 }
             }
@@ -3448,6 +3603,7 @@ private fun CopiarAtividadesDialog(
     onDismiss: () -> Unit,
     onConfirmarDestino: (String) -> Unit
 ) {
+    val en = LocalEhIngles.current
     val calInicial = remember(dataOrigemIso) {
         val partes = dataOrigemIso.split("-")
         Calendar.getInstance().apply {
@@ -3489,7 +3645,7 @@ private fun CopiarAtividadesDialog(
             Column {
                 Text(tituloDialog)
                 Text(
-                    text = "Origem: ${formatarDataIsoBrCompleta(dataOrigemIso)}",
+                    text = "${t(en, "Origem", "Source")}: ${formatarDataIsoBrCompleta(dataOrigemIso, en)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -3501,7 +3657,7 @@ private fun CopiarAtividadesDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "Selecione o dia de destino no calendário:",
+                    text = t(en, "Selecione o dia de destino no calendário:", "Select the destination day on the calendar:"),
                     style = MaterialTheme.typography.labelMedium
                 )
                 CalendarioMensalCard(
@@ -3533,23 +3689,31 @@ private fun CopiarAtividadesDialog(
                     }
                 )
                 Text(
-                    text = "Destino: ${formatarDataIsoBrCompleta(dataDestinoIso)}",
+                    text = "${t(en, "Destino", "Destination")}: ${formatarDataIsoBrCompleta(dataDestinoIso, en)}",
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.primary
                 )
                 if (mesmoDiaOrigem) {
                     Text(
-                        text = "Escolha um dia diferente do dia de origem.",
+                        text = t(en, "Escolha um dia diferente do dia de origem.", "Choose a different day from the source."),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error
                     )
                 } else if (conflitosDestino > 0) {
                     Text(
                         text = if (tarefasParaCopiar.size == 1) {
-                            "Já existe um evento conflitante neste horário no dia escolhido."
+                            t(
+                                en,
+                                "Já existe um evento conflitante neste horário no dia escolhido.",
+                                "There is already a conflicting event at this time on the chosen day."
+                            )
                         } else {
-                            "$conflitosDestino evento(s) conflita(m) com horários já ocupados neste dia e será(ão) ignorado(s)."
+                            t(
+                                en,
+                                "$conflitosDestino evento(s) conflita(m) com horários já ocupados neste dia e será(ão) ignorado(s).",
+                                "$conflitosDestino event(s) conflict with occupied times on this day and will be skipped."
+                            )
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error
@@ -3563,12 +3727,12 @@ private fun CopiarAtividadesDialog(
                 shape = MaterialTheme.shapes.medium,
                 onClick = { onConfirmarDestino(dataDestinoIso) }
             ) {
-                Text("Copiar", maxLines = 1, softWrap = false)
+                Text(t(en, "Copiar", "Copy"), maxLines = 1, softWrap = false)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancelar", maxLines = 1, softWrap = false)
+                Text(t(en, "Cancelar", "Cancel"), maxLines = 1, softWrap = false)
             }
         }
     )
@@ -3582,8 +3746,9 @@ private fun SeletorRepeticaoAtividade(
     onAlterarTipo: (TipoRepeticao) -> Unit,
     onAlternarDia: (DiaDaSemana) -> Unit
 ) {
+    val en = LocalEhIngles.current
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Repetir", style = MaterialTheme.typography.labelMedium)
+        Text(t(en, "Repetir", "Repeat"), style = MaterialTheme.typography.labelMedium)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -3594,7 +3759,7 @@ private fun SeletorRepeticaoAtividade(
                 modifier = Modifier.weight(1f),
                 label = {
                     Text(
-                        text = "Não",
+                        text = t(en, "Não", "No"),
                         maxLines = 1,
                         softWrap = false,
                         textAlign = TextAlign.Center,
@@ -3608,7 +3773,7 @@ private fun SeletorRepeticaoAtividade(
                 modifier = Modifier.weight(1f),
                 label = {
                     Text(
-                        text = "Todo dia",
+                        text = t(en, "Todo dia", "Daily"),
                         maxLines = 1,
                         softWrap = false,
                         textAlign = TextAlign.Center,
@@ -3627,7 +3792,7 @@ private fun SeletorRepeticaoAtividade(
                 modifier = Modifier.weight(1f),
                 label = {
                     Text(
-                        text = "Semana",
+                        text = t(en, "Semana", "Weekly"),
                         maxLines = 1,
                         softWrap = false,
                         textAlign = TextAlign.Center,
@@ -3660,7 +3825,7 @@ private fun SeletorRepeticaoAtividade(
                         modifier = Modifier.weight(1f),
                         label = {
                             Text(
-                                text = dia.sigla,
+                                text = dia.siglaLocalizada(en),
                                 maxLines = 1,
                                 softWrap = false,
                                 textAlign = TextAlign.Center,
@@ -3681,7 +3846,7 @@ private fun SeletorRepeticaoAtividade(
                         modifier = Modifier.weight(1f),
                         label = {
                             Text(
-                                text = dia.sigla,
+                                text = dia.siglaLocalizada(en),
                                 maxLines = 1,
                                 softWrap = false,
                                 textAlign = TextAlign.Center,
@@ -3694,7 +3859,7 @@ private fun SeletorRepeticaoAtividade(
             }
             if (diasSelecionados.isEmpty()) {
                 Text(
-                    text = "Selecione pelo menos um dia da semana.",
+                    text = t(en, "Selecione pelo menos um dia da semana.", "Select at least one weekday."),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error
                 )
@@ -3724,6 +3889,7 @@ private fun EditarTarefaDialog(
         diasRepeticao: Set<DiaDaSemana>
     ) -> Unit
 ) {
+    val en = LocalEhIngles.current
     val ehComposta = tarefa.tipo == TipoAtividade.COMPOSTA
     var titulo by remember(tarefa.id) { mutableStateOf(tarefa.titulo) }
     var horaInicioTexto by remember(tarefa.id) { mutableStateOf(tarefa.hora.toString().padStart(2, '0')) }
@@ -3747,10 +3913,10 @@ private fun EditarTarefaDialog(
         val iniMin = horaInicio * 60 + minInicio
         val fimMin = horaFim * 60 + minFim
         when {
-            fimMin <= iniMin -> "A hora de fim deve ser maior que a de início."
+            fimMin <= iniMin -> t(en, "A hora de fim deve ser maior que a de início.", "End time must be after start time.")
             outrasCompostasNoDia.any {
                 intervalosConflitam(iniMin, fimMin, it.inicioEmMinutos(), it.fimEmMinutos())
-            } -> "Já existe outra atividade composta neste horário."
+            } -> t(en, "Já existe outra atividade composta neste horário.", "Another event already exists at this time.")
             else -> null
         }
     } else null
@@ -3765,9 +3931,9 @@ private fun EditarTarefaDialog(
         onDismissRequest = onDismiss,
         title = {
             Column {
-                Text("Editar atividade")
+                Text(t(en, "Editar atividade", "Edit activity"))
                 Text(
-                    text = formatarDataIsoBrCompleta(dataExibicaoIso),
+                    text = formatarDataIsoBrCompleta(dataExibicaoIso, en),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -3781,18 +3947,18 @@ private fun EditarTarefaDialog(
                 OutlinedTextField(
                     value = titulo,
                     onValueChange = { titulo = it },
-                    label = { Text("Nome da atividade ou evento") },
+                    label = { Text(t(en, "Nome da atividade ou evento", "Activity or event name")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
 
                 if (ehComposta) {
-                    Text("Início", style = MaterialTheme.typography.labelMedium)
+                    Text(t(en, "Início", "Start"), style = MaterialTheme.typography.labelMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = horaInicioTexto,
                             onValueChange = { if (it.length <= 2) horaInicioTexto = it.filter(Char::isDigit) },
-                            label = { Text("Hora") },
+                            label = { Text(t(en, "Hora", "Hour")) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
                             modifier = Modifier.weight(1f)
@@ -3807,12 +3973,12 @@ private fun EditarTarefaDialog(
                         )
                     }
 
-                    Text("Fim", style = MaterialTheme.typography.labelMedium)
+                    Text(t(en, "Fim", "End"), style = MaterialTheme.typography.labelMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = horaFimTexto,
                             onValueChange = { if (it.length <= 2) horaFimTexto = it.filter(Char::isDigit) },
-                            label = { Text("Hora") },
+                            label = { Text(t(en, "Hora", "Hour")) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
                             modifier = Modifier.weight(1f)
@@ -3841,7 +4007,7 @@ private fun EditarTarefaDialog(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Lembrete no horário",
+                            text = t(en, "Lembrete no horário", "Remind at start time"),
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.weight(1f)
                         )
@@ -3868,7 +4034,7 @@ private fun EditarTarefaDialog(
                         shape = MaterialTheme.shapes.medium,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Parar de repetir", maxLines = 1, softWrap = false)
+                        Text(t(en, "Parar de repetir", "Stop repeating"), maxLines = 1, softWrap = false)
                     }
                 }
 
@@ -3877,7 +4043,7 @@ private fun EditarTarefaDialog(
                     shape = MaterialTheme.shapes.medium,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Copiar para outro dia", maxLines = 1, softWrap = false)
+                    Text(t(en, "Copiar para outro dia", "Copy to another day"), maxLines = 1, softWrap = false)
                 }
 
                 if (!confirmarExclusao) {
@@ -3887,7 +4053,7 @@ private fun EditarTarefaDialog(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "Excluir atividade",
+                            text = t(en, "Excluir atividade", "Delete activity"),
                             color = MaterialTheme.colorScheme.error,
                             maxLines = 1,
                             softWrap = false
@@ -3896,7 +4062,7 @@ private fun EditarTarefaDialog(
                 } else if (tarefa.ehRecorrente()) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            text = "Esta atividade se repete. Como deseja excluir?",
+                            text = t(en, "Esta atividade se repete. Como deseja excluir?", "This activity repeats. How do you want to delete it?"),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error
                         )
@@ -3905,26 +4071,26 @@ private fun EditarTarefaDialog(
                             shape = MaterialTheme.shapes.medium,
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text("Apagar só este dia", maxLines = 1, softWrap = false)
+                            Text(t(en, "Apagar só este dia", "Delete only this day"), maxLines = 1, softWrap = false)
                         }
                         Button(
                             onClick = onExcluir,
                             shape = MaterialTheme.shapes.medium,
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text("Apagar todas as repetições", maxLines = 1, softWrap = false)
+                            Text(t(en, "Apagar todas as repetições", "Delete all repetitions"), maxLines = 1, softWrap = false)
                         }
                         TextButton(
                             onClick = { confirmarExclusao = false },
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text("Manter", maxLines = 1, softWrap = false)
+                            Text(t(en, "Manter", "Keep"), maxLines = 1, softWrap = false)
                         }
                     }
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            text = "Tem certeza que deseja excluir esta atividade?",
+                            text = t(en, "Tem certeza que deseja excluir esta atividade?", "Are you sure you want to delete this activity?"),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error
                         )
@@ -3937,14 +4103,14 @@ private fun EditarTarefaDialog(
                                 shape = MaterialTheme.shapes.medium,
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text("Manter", maxLines = 1, softWrap = false)
+                                Text(t(en, "Manter", "Keep"), maxLines = 1, softWrap = false)
                             }
                             Button(
                                 onClick = onExcluir,
                                 shape = MaterialTheme.shapes.medium,
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text("Confirmar", maxLines = 1, softWrap = false)
+                                Text(t(en, "Confirmar", "Confirm"), maxLines = 1, softWrap = false)
                             }
                         }
                     }
@@ -3968,12 +4134,12 @@ private fun EditarTarefaDialog(
                     )
                 }
             ) {
-                Text("Salvar", maxLines = 1, softWrap = false)
+                Text(t(en, "Salvar", "Save"), maxLines = 1, softWrap = false)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancelar", maxLines = 1, softWrap = false)
+                Text(t(en, "Cancelar", "Cancel"), maxLines = 1, softWrap = false)
             }
         }
     )
@@ -3998,6 +4164,7 @@ private fun NovaTarefaDialog(
         diasRepeticao: Set<DiaDaSemana>
     ) -> Unit
 ) {
+    val en = LocalEhIngles.current
     var titulo by remember { mutableStateOf("") }
     var tipoSelecionado by remember { mutableStateOf(TipoAtividade.SIMPLES) }
     var horaInicioTexto by remember { mutableStateOf("00") }
@@ -4020,10 +4187,10 @@ private fun NovaTarefaDialog(
         val iniMin = horaInicio * 60 + minInicio
         val fimMin = horaFim * 60 + minFim
         when {
-            fimMin <= iniMin -> "A hora de fim deve ser maior que a de início."
+            fimMin <= iniMin -> t(en, "A hora de fim deve ser maior que a de início.", "End time must be after start time.")
             compostasExistentesNoDia.any {
                 intervalosConflitam(iniMin, fimMin, it.inicioEmMinutos(), it.fimEmMinutos())
-            } -> "Já existe outra atividade composta neste horário."
+            } -> t(en, "Já existe outra atividade composta neste horário.", "Another event already exists at this time.")
             else -> null
         }
     } else null
@@ -4038,9 +4205,9 @@ private fun NovaTarefaDialog(
         onDismissRequest = onDismiss,
         title = {
             Column {
-                Text("Nova atividade")
+                Text(t(en, "Nova atividade", "New activity"))
                 Text(
-                    text = formatarDataIsoBrCompleta(dataIso),
+                    text = formatarDataIsoBrCompleta(dataIso, en),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -4054,7 +4221,7 @@ private fun NovaTarefaDialog(
                 OutlinedTextField(
                     value = titulo,
                     onValueChange = { titulo = it },
-                    label = { Text("Nome da atividade ou evento") },
+                    label = { Text(t(en, "Nome da atividade ou evento", "Activity or event name")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -4070,7 +4237,11 @@ private fun NovaTarefaDialog(
                             modifier = Modifier.weight(1f),
                             label = {
                                 Text(
-                                    text = if (tipo == TipoAtividade.SIMPLES) "Simples" else "Evento",
+                                    text = if (tipo == TipoAtividade.SIMPLES) {
+                                        t(en, "Simples", "Simple")
+                                    } else {
+                                        t(en, "Evento", "Event")
+                                    },
                                     maxLines = 1,
                                     softWrap = false
                                 )
@@ -4080,12 +4251,12 @@ private fun NovaTarefaDialog(
                 }
 
                 if (tipoSelecionado == TipoAtividade.COMPOSTA) {
-                    Text("Início", style = MaterialTheme.typography.labelMedium)
+                    Text(t(en, "Início", "Start"), style = MaterialTheme.typography.labelMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = horaInicioTexto,
                             onValueChange = { if (it.length <= 2) horaInicioTexto = it.filter(Char::isDigit) },
-                            label = { Text("Hora") },
+                            label = { Text(t(en, "Hora", "Hour")) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
                             modifier = Modifier.weight(1f)
@@ -4100,12 +4271,12 @@ private fun NovaTarefaDialog(
                         )
                     }
 
-                    Text("Fim", style = MaterialTheme.typography.labelMedium)
+                    Text(t(en, "Fim", "End"), style = MaterialTheme.typography.labelMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = horaFimTexto,
                             onValueChange = { if (it.length <= 2) horaFimTexto = it.filter(Char::isDigit) },
-                            label = { Text("Hora") },
+                            label = { Text(t(en, "Hora", "Hour")) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
                             modifier = Modifier.weight(1f)
@@ -4134,7 +4305,7 @@ private fun NovaTarefaDialog(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = "Avisar no início",
+                            text = t(en, "Avisar no início", "Remind at start"),
                             modifier = Modifier.weight(1f)
                         )
                         Spacer(Modifier.width(8.dp))
@@ -4145,7 +4316,11 @@ private fun NovaTarefaDialog(
                     }
                 } else {
                     Text(
-                        text = "Atividade simples: apenas um item com check (feito / não feito), sem horário fixo.",
+                        text = t(
+                            en,
+                            "Atividade simples: apenas um item com check (feito / não feito), sem horário fixo.",
+                            "Simple activity: a checkable item (done / not done), with no fixed time."
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -4181,12 +4356,12 @@ private fun NovaTarefaDialog(
                     )
                 }
             ) {
-                Text("Salvar", maxLines = 1, softWrap = false)
+                Text(t(en, "Salvar", "Save"), maxLines = 1, softWrap = false)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancelar", maxLines = 1, softWrap = false)
+                Text(t(en, "Cancelar", "Cancel"), maxLines = 1, softWrap = false)
             }
         }
     )

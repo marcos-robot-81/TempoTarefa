@@ -15,11 +15,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import com.tempotarefa.data.AdMobRewardedManager
 import com.tempotarefa.data.AndroidAgendadorLembrete
 import com.tempotarefa.data.LembreteReceiver
 import com.tempotarefa.data.PrefsTarefaRepository
 import com.tempotarefa.domain.TemasPadrao
+import com.tempotarefa.ui.IdiomaApp
 import com.tempotarefa.ui.TempoTarefaApp
+import com.tempotarefa.ui.resolverEhIngles
 import com.tempotarefa.ui.theme.TempoTarefaTheme
 
 class MainActivity : ComponentActivity() {
@@ -33,6 +36,7 @@ class MainActivity : ComponentActivity() {
 
         val repository = PrefsTarefaRepository(applicationContext)
         val agendador = AndroidAgendadorLembrete(applicationContext)
+        val adMobManager = AdMobRewardedManager(applicationContext).apply { inicializar() }
         repository.listarTodas()
             .filter { it.lembreteAtivo }
             .forEach { agendador.agendar(it) }
@@ -54,6 +58,10 @@ class MainActivity : ComponentActivity() {
                 mutableStateOf(inicial)
             }
             var mensagemImportacao by remember { mutableStateOf<String?>(null) }
+            var idiomaApp by remember {
+                mutableStateOf(IdiomaApp.fromCodigo(repository.lerIdiomaCodigo()))
+            }
+            val ehIngles = resolverEhIngles(idiomaApp)
 
             val temaAtual = todosTemas.firstOrNull { it.id == temaSelecionadoId }
                 ?: if (temaSistemaEscuro) TemasPadrao.AZUL_COSMICO else TemasPadrao.AZUL_TERRA
@@ -73,9 +81,17 @@ class MainActivity : ComponentActivity() {
                         repository.salvarTemasImportados(novaLista)
                         temaSelecionadoId = temaNovo.id
                         repository.salvarTemaSelecionadoId(temaNovo.id)
-                        mensagemImportacao = "Tema \"${temaNovo.nome}\" importado e ativado!"
+                        mensagemImportacao = if (ehIngles) {
+                            "Theme \"${temaNovo.nome}\" imported and activated!"
+                        } else {
+                            "Tema \"${temaNovo.nome}\" importado e ativado!"
+                        }
                     } else {
-                        mensagemImportacao = "Não foi possível ler o arquivo .json do tema."
+                        mensagemImportacao = if (ehIngles) {
+                            "Could not read the theme .json file."
+                        } else {
+                            "Não foi possível ler o arquivo .json do tema."
+                        }
                     }
                 }
             }
@@ -87,6 +103,11 @@ class MainActivity : ComponentActivity() {
                     tarefaInicialId = tarefaInicialId,
                     temasDisponiveis = todosTemas,
                     temaAtual = temaAtual,
+                    idiomaAtual = idiomaApp,
+                    onSelecionarIdioma = { novoIdioma ->
+                        idiomaApp = novoIdioma
+                        repository.salvarIdiomaCodigo(novoIdioma.codigo)
+                    },
                     mensagemTema = mensagemImportacao,
                     onSelecionarTema = { tema ->
                         temaSelecionadoId = tema.id
@@ -104,6 +125,13 @@ class MainActivity : ComponentActivity() {
                             temaSelecionadoId = TemasPadrao.CLARO.id
                             repository.salvarTemaSelecionadoId(TemasPadrao.CLARO.id)
                         }
+                    },
+                    onAssistirAnuncioApoio = { onRecompensa, onMensagem ->
+                        adMobManager.exibirAnuncio(
+                            activity = this@MainActivity,
+                            onRecompensa = onRecompensa,
+                            onMensagem = onMensagem
+                        )
                     }
                 )
             }

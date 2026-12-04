@@ -278,6 +278,12 @@ class PrefsTarefaRepository(context: Context) : TarefaRepository {
         prefs.edit().putString(KEY_TEMA_SELECIONADO, id).apply()
     }
 
+    fun lerIdiomaCodigo(): String? = prefs.getString(KEY_IDIOMA_APP, null)
+
+    fun salvarIdiomaCodigo(codigo: String) {
+        prefs.edit().putString(KEY_IDIOMA_APP, codigo).apply()
+    }
+
     fun listarTemasImportados(): List<TemaCustomizado> {
         val raw = prefs.getString(KEY_TEMAS_IMPORTADOS, null) ?: return emptyList()
         return runCatching {
@@ -365,5 +371,6 @@ class PrefsTarefaRepository(context: Context) : TarefaRepository {
         private const val KEY_REGISTROS_TEMPO = "registros_tempo_json"
         private const val KEY_TEMA_SELECIONADO = "tema_selecionado_id"
         private const val KEY_TEMAS_IMPORTADOS = "temas_importados_json"
+        private const val KEY_IDIOMA_APP = "idioma_app_codigo"
     }
 }
